@@ -1,0 +1,200 @@
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from codified import __version__
+from codified.enquiries import INTERESTS, SUCCESS_MESSAGE
+from codified.security_headers import CONTENT_SECURITY_POLICY, SECURITY_HEADERS
+from codified.static_site import make_server, site_root
+
+REPO = Path(__file__).resolve().parents[2]
+PAGE = REPO / "frontend" / "src" / "index.html"
+TEMPLATE = REPO / "infrastructure" / "site.yaml"
+POLICY = REPO / "infrastructure" / "github-deploy-policy.json"
+WORKFLOW = REPO / ".github" / "workflows" / "deploy-site.yml"
+
+BANNED_COPY = (
+    "Engineered differently",
+    "reinvent how they build",
+    "accelerated time to market, meaningful productivity",
+    "Nearform",
+    "nearform.com",
+)
+
+
+def test_version_is_the_ideation_release() -> None:
+    assert __version__ == "0.1.0"
+
+
+def test_landing_page_states_the_practice() -> None:
+    html = PAGE.read_text(encoding="utf-8")
+    assert "One senior engineer." in html
+    assert "A team of agents." in html
+    assert "A website that will not cost the earth" in html
+    assert "Build outside the enterprise, then bring it in" in html
+    assert "AI to build. AI to secure. AI to manage." in html
+    assert "id=\"enquiry-form\"" in html
+    assert "action=\"/api/enquiries\"" in html
+    assert "<script src=\"/js/enquiry.js\"></script>" in html
+    assert "company_website" in html
+    for interest in INTERESTS:
+        assert f'value="{interest}"' in html
+    for banned in BANNED_COPY:
+        assert banned not in html
+    assert "innerHTML" not in html
+    assert "@" not in html.split("enquiry-form", 1)[1].split("</form>", 1)[0]
+
+
+def test_forthcoming_pages_do_not_invent_work() -> None:
+    work = (site_root() / "work.html").read_text(encoding="utf-8")
+    articles = (site_root() / "articles.html").read_text(encoding="utf-8")
+    assert "Nothing is listed yet" in work
+    assert "Nothing is published yet" in articles
+    for page in (work, articles):
+        assert "Case study" not in page
+        for banned in BANNED_COPY:
+            assert banned not in page
+
+
+def test_page_script_does_not_inject_html() -> None:
+    script = (site_root() / "js" / "enquiry.js").read_text(encoding="utf-8")
+    assert "textContent" in script
+    for banned in ("innerHTML", "eval(", "document.write", "new Function"):
+        assert banned not in script
+
+
+def test_template_is_private_https_and_low_cost() -> None:
+    template = TEMPLATE.read_text(encoding="utf-8")
+    certificate = (REPO / "infrastructure" / "certificate.yaml").read_text(encoding="utf-8")
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert "Deploy this stack in ap-southeast-2" in template
+    assert "AWS::S3::Bucket" in template
+    assert "AWS::CertificateManager::Certificate" not in template
+    assert "Deploy this stack in us-east-1" in certificate
+    assert "AWS::CertificateManager::Certificate" in certificate
+    assert "codified.com.au" in certificate
+    assert CONTENT_SECURITY_POLICY in template
+    for flag in (
+        "BlockPublicAcls: true",
+        "IgnorePublicAcls: true",
+        "BlockPublicPolicy: true",
+        "RestrictPublicBuckets: true",
+    ):
+        assert flag in template
+    assert "OriginAccessControl" in template
+    assert "TLSv1.2_2021" in template
+    assert "redirect-to-https" in template
+    assert "PriceClass_200" in template
+    assert "Principal: \"*\"" not in template
+    assert "PublicRead" not in template
+    assert "AWS::WAFv2" not in template
+    assert "AWS::ApiGateway::" not in template
+    assert "AWS::DynamoDB::Table" in template
+    assert "AWS::Lambda::Function" in template
+    assert "AWS::ApiGatewayV2::Api" in template
+    assert "PAY_PER_REQUEST" in template
+    assert "dynamodb:PutItem" in template
+    assert "dynamodb:Scan" not in template
+    assert "dynamodb:Query" not in template
+    assert "dynamodb:GetItem" not in template
+    assert "POST /api/enquiries" in template
+    assert "ThrottlingRateLimit: 2" in template
+    assert "ThrottlingBurstLimit: 5" in template
+    assert "codified-enquiries" in template
+    assert "DenyCloudFrontLambdaPackages" in template
+    assert "DeletionPolicy: Retain" in template
+    assert "codified-artifacts-" in deploy
+    assert "previews" not in deploy
+
+
+def test_github_deploy_has_no_long_lived_keys() -> None:
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    policy = POLICY.read_text(encoding="utf-8")
+    assert "id-token: write" in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "role-to-assume:" in workflow
+    assert "AWS_ACCESS_KEY_ID" not in workflow
+    assert "AWS_SECRET_ACCESS_KEY" not in workflow
+    assert "__ACCOUNT_ID__" in policy
+    assert "__HOSTED_ZONE_ID__" in policy
+    assert "ap-southeast-2:__ACCOUNT_ID__:stack/codified-site" in policy
+    assert "us-east-1:__ACCOUNT_ID__:stack/codified-certificate" in policy
+    assert "arn:aws:iam::__ACCOUNT_ID__:role/codified-enquiry" in policy
+    assert "lambda:CreateFunction" in policy
+    assert "dynamodb:CreateTable" in policy
+    assert "iam:PassRole" in policy
+    assert "lambda.amazonaws.com" in policy
+    assert "cognito-idp:" not in policy
+    assert "ses:" not in policy
+    for forbidden in ("s3:*", "iam:*", "lambda:*", "dynamodb:*", "dynamodb:PutItem"):
+        assert forbidden not in policy
+
+
+def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path) -> None:
+    store = tmp_path / "enquiries.jsonl"
+    os.environ["CODIFIED_ENQUIRY_FILE"] = str(store)
+    server = make_server("127.0.0.1", 0)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+    try:
+        with urlopen(f"http://127.0.0.1:{port}/", timeout=5) as response:
+            body = response.read().decode("utf-8")
+            assert response.status == 200
+            assert "One senior engineer." in body
+            for name, value in SECURITY_HEADERS.items():
+                assert response.headers[name] == value
+
+        with urlopen(f"http://127.0.0.1:{port}/css/styles.css", timeout=5) as response:
+            assert response.status == 200
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+        request = Request(f"http://127.0.0.1:{port}/css/", method="GET")
+        try:
+            urlopen(request, timeout=5)
+            raise AssertionError("directory listing was allowed")
+        except HTTPError as error:
+            assert error.code == 404
+            assert b"Page not found" in error.read()
+
+        payload = json.dumps(
+            {
+                "name": "Avery Chen",
+                "email": "avery@example.com",
+                "organisation": "",
+                "phone": "",
+                "interest": "enterprise",
+                "message": "Integrate a new build.",
+                "company_website": "",
+            }
+        ).encode("utf-8")
+        post = Request(
+            f"http://127.0.0.1:{port}/api/enquiries",
+            data=payload,
+            headers={"content-type": "application/json"},
+            method="POST",
+        )
+        with urlopen(post, timeout=5) as response:
+            saved = json.loads(response.read().decode("utf-8"))
+            assert response.status == 201
+            assert saved["message"] == SUCCESS_MESSAGE
+        stored = json.loads(store.read_text(encoding="utf-8"))
+        assert stored["interest"] == "enterprise"
+        assert stored["email"] == "avery@example.com"
+
+        blocked = Request(f"http://127.0.0.1:{port}/", data=b"{}", method="POST")
+        try:
+            urlopen(blocked, timeout=5)
+            raise AssertionError("POST was allowed")
+        except HTTPError as error:
+            assert error.code == 405
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+        os.environ.pop("CODIFIED_ENQUIRY_FILE", None)

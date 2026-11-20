@@ -1,0 +1,50 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  ACM certificate for the Codified CloudFront distribution.
+  Deploy this stack in us-east-1. CloudFront only accepts certificates from that region.
+
+Parameters:
+  DomainName:
+    Type: String
+    Default: codified.com.au
+    AllowedPattern: "^[a-z0-9][a-z0-9.-]+[a-z0-9]$"
+    Description: Apex domain. A public hosted zone for this name must already exist.
+  HostedZoneId:
+    Type: String
+    AllowedPattern: "^Z[A-Z0-9]+$"
+    Description: Existing public Route 53 hosted zone. This stack does not create a zone.
+  Environment:
+    Type: String
+    Default: ideation
+    AllowedValues:
+      - ideation
+      - test
+      - production
+
+Resources:
+  Certificate:
+    Type: AWS::CertificateManager::Certificate
+    Properties:
+      DomainName: !Ref DomainName
+      SubjectAlternativeNames:
+        - !Sub "www.${DomainName}"
+      ValidationMethod: DNS
+      DomainValidationOptions:
+        - DomainName: !Ref DomainName
+          HostedZoneId: !Ref HostedZoneId
+        - DomainName: !Sub "www.${DomainName}"
+          HostedZoneId: !Ref HostedZoneId
+      Tags:
+        - Key: Application
+          Value: codified
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: codified
+        - Key: CostAllocation
+          Value: ideation
+
+Outputs:
+  CertificateArn:
+    Description: us-east-1 certificate ARN for the CloudFront distribution
+    Value: !Ref Certificate

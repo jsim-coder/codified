@@ -1,0 +1,16 @@
+---
+description: Security and privacy requirements
+alwaysApply: true
+---
+
+# Security requirements
+
+- Never commit secrets, private keys, tokens, credentials, or saved enquiries.
+- Use environment variables or IAM roles for deployment. Do not put access keys in GitHub.
+- Apply least-privilege IAM. The enquiry function may put an item. It may not scan or query the table.
+- Do not rely on frontend controls for security.
+- Treat all client input as untrusted.
+- Use secure defaults: private S3, HTTPS only, and the response headers in `security_headers.py`.
+- Avoid personal information in URLs, logs, errors, and analytics.
+- Keep the content security policy in `security_headers.py` and `infrastructure/site.yaml` identical.
+- Do not invent a phone number, inbox, price, client, or result.

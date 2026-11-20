@@ -1,0 +1,22 @@
+---
+description: AWS serverless implementation standards
+globs:
+  - "**/*.yml"
+  - "**/*.yaml"
+  - "**/*.json"
+  - "**/*.py"
+alwaysApply: false
+---
+
+# AWS standards
+
+- Prefer managed services and serverless components.
+- For a static page, prefer private S3 and CloudFront over Lambda rendering.
+- Add Lambda or DynamoDB only when there is data or behaviour that static files cannot serve.
+- Use infrastructure as code.
+- Use least-privilege IAM policies.
+- Avoid wildcard permissions unless the service API requires them and the decision records why.
+- Use tags for application, environment, owner, and cost allocation.
+- Do not deploy infrastructure manually when it can be represented as code.
+- Use GitHub Actions with OIDC rather than long-lived AWS access keys.
+- Keep ideation cost low. Do not add WAF, Shield Advanced, NAT, provisioned capacity, or a waiting database for the brochure site.

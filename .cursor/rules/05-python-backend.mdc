@@ -1,0 +1,18 @@
+---
+description: Python backend standards
+globs:
+  - "**/*.py"
+alwaysApply: false
+---
+
+# Python standards
+
+- Use clear, idiomatic Python.
+- Prefer type hints for public functions and data structures.
+- Keep the enquiry Lambda thin. Validation lives in `codified.enquiries`.
+- Validate input at the API boundary.
+- Avoid global mutable state.
+- Handle expected errors explicitly.
+- Do not expose stack traces or internal implementation details to users.
+- Never log credentials, tokens, or the contents of an enquiry.
+- Add tests for normal, invalid, and boundary cases.

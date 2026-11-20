@@ -1,0 +1,18 @@
+---
+description: Testing and validation standards
+alwaysApply: true
+---
+
+# Testing standards
+
+Every feature should have:
+- Acceptance criteria.
+- Unit tests for business logic.
+- Validation tests for invalid input.
+- A documented manual test path.
+- A rollback or recovery consideration.
+
+Before marking work complete:
+- Run the relevant test suite.
+- Confirm the page copy and the CloudFormation template still match.
+- Confirm no secrets or sensitive data were introduced.

@@ -1,0 +1,39 @@
+---
+description: Core Codified project context and working principles
+alwaysApply: true
+---
+
+# Codified project context
+
+Codified is an early-stage public site for a technology and security practice.
+
+Primary goals:
+- Secure, maintainable, low-cost, serverless-first implementation.
+- Incremental delivery with demonstrable acceptance criteria.
+- Private GitHub repository initially.
+- AWS deployment through GitHub Actions.
+- Python preferred for backend development.
+- Windows is the primary development environment.
+- Australian English is required.
+
+Working principles:
+- Security and privacy by design.
+- Least privilege.
+- Small, reviewable changes.
+- No secrets in the repository.
+- No invented requirements.
+- No untested production claims.
+- Document important decisions.
+- Prefer simple, reversible choices during ideation.
+
+Before coding:
+- Inspect the repository.
+- Read relevant rules.
+- Identify affected components.
+- Propose the smallest safe change.
+
+After coding:
+- Run tests and quality checks.
+- Report commands and results.
+- Update documentation.
+- Identify residual risks and untested areas.

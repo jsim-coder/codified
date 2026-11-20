@@ -1,0 +1,23 @@
+{
+  "folders": [
+    {
+      "name": "Codified",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "files.associations": {
+      "*.mdc": "markdown"
+    },
+    "search.exclude": {
+      "**/.git": true,
+      "**/.venv": true,
+      "**/venv": true,
+      "**/.pytest_cache": true,
+      "**/.mypy_cache": true,
+      "**/.ruff_cache": true,
+      "**/cdk.out": true,
+      "**/build": true
+    }
+  }
+}

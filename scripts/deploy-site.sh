@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# Publish the static site and the enquiry function. Safe to run from GitHub Actions or Git Bash.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+SITE_REGION="ap-southeast-2"
+CERTIFICATE_REGION="us-east-1"
+DOMAIN="${CODIFIED_DOMAIN:-codified.com.au}"
+STACK="codified-site"
+CERTIFICATE_STACK="codified-certificate"
+NAME="${DOMAIN}."
+
+echo "Site bucket region is ${SITE_REGION}."
+echo "CloudFront certificate region is ${CERTIFICATE_REGION}. CloudFront only reads custom-domain certificates from that region."
+
+if ! aws sts get-caller-identity --output text >/dev/null; then
+  echo "AWS credentials are not available. On a laptop, sign in first. In GitHub Actions, set AWS_DEPLOY_ROLE_ARN."
+  exit 1
+fi
+ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+SITE_BUCKET_NAME="codified-site-${ACCOUNT}"
+ARTIFACT_BUCKET="codified-artifacts-${ACCOUNT}"
+
+export NAME
+if command -v python3 >/dev/null 2>&1; then
+  PYTHON_BIN="python3"
+elif command -v python >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+else
+  echo "Python is required to read the hosted zone id."
+  exit 1
+fi
+ZONE_ID="$("$PYTHON_BIN" -c 'import json, os, subprocess
+name = os.environ["NAME"]
+raw = subprocess.check_output(["aws", "route53", "list-hosted-zones-by-name", "--dns-name", name, "--output", "json"])
+zones = [z for z in json.loads(raw).get("HostedZones", []) if z.get("Name") == name and not z.get("Config", {}).get("PrivateZone")]
+print(zones[0]["Id"].rsplit("/", 1)[-1] if zones else "")')"
+if [[ -z "$ZONE_ID" || "$ZONE_ID" == "None" ]]; then
+  echo "No public hosted zone named ${NAME} in this account. This deploy does not create a hosted zone."
+  exit 1
+fi
+
+TAGS=(Application=codified Environment=ideation Owner=codified CostAllocation=ideation)
+
+aws cloudformation deploy \
+  --region "$CERTIFICATE_REGION" \
+  --stack-name "$CERTIFICATE_STACK" \
+  --template-file "$ROOT/infrastructure/certificate.yaml" \
+  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=ideation" \
+  --tags "${TAGS[@]}" \
+  --no-fail-on-empty-changeset
+
+CERTIFICATE_ARN="$(aws cloudformation describe-stacks \
+  --region "$CERTIFICATE_REGION" \
+  --stack-name "$CERTIFICATE_STACK" \
+  --query "Stacks[0].Outputs[?OutputKey=='CertificateArn'].OutputValue" \
+  --output text)"
+case "$CERTIFICATE_ARN" in
+  arn:aws:acm:us-east-1:*) ;;
+  *)
+    echo "The certificate stack did not return a us-east-1 certificate ARN."
+    exit 1
+    ;;
+esac
+
+if ! aws s3api head-bucket --bucket "$ARTIFACT_BUCKET" --region "$SITE_REGION" >/dev/null 2>&1; then
+  echo "Creating artefact bucket ${ARTIFACT_BUCKET} in ${SITE_REGION}."
+  aws s3api create-bucket \
+    --bucket "$ARTIFACT_BUCKET" \
+    --region "$SITE_REGION" \
+    --create-bucket-configuration "LocationConstraint=${SITE_REGION}" >/dev/null
+  aws s3api put-public-access-block \
+    --bucket "$ARTIFACT_BUCKET" \
+    --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+  aws s3api put-bucket-encryption \
+    --bucket "$ARTIFACT_BUCKET" \
+    --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"},"BucketKeyEnabled":true}]}'
+  aws s3api put-bucket-lifecycle-configuration \
+    --bucket "$ARTIFACT_BUCKET" \
+    --lifecycle-configuration '{"Rules":[{"ID":"expire-packages","Status":"Enabled","Filter":{"Prefix":"lambda/"},"Expiration":{"Days":30}}]}'
+  aws s3api put-bucket-tagging \
+    --bucket "$ARTIFACT_BUCKET" \
+    --tagging 'TagSet=[{Key=Application,Value=codified},{Key=Environment,Value=ideation},{Key=Owner,Value=codified},{Key=CostAllocation,Value=ideation}]'
+fi
+
+BUILD="$ROOT/build/enquiry-lambda"
+rm -rf "$BUILD"
+mkdir -p "$BUILD"
+cp "$ROOT/backend/lambda/enquiry/enquiry_handler.py" "$BUILD/enquiry_handler.py"
+cp "$ROOT/backend/src/codified/enquiries.py" "$BUILD/enquiries.py"
+PACKAGED="$ROOT/build/site.packaged.yaml"
+aws cloudformation package \
+  --region "$SITE_REGION" \
+  --template-file "$ROOT/infrastructure/site.yaml" \
+  --s3-bucket "$ARTIFACT_BUCKET" \
+  --s3-prefix lambda \
+  --output-template-file "$PACKAGED"
+
+aws cloudformation deploy \
+  --region "$SITE_REGION" \
+  --stack-name "$STACK" \
+  --template-file "$PACKAGED" \
+  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=ideation" "CertificateArn=${CERTIFICATE_ARN}" \
+  --capabilities CAPABILITY_NAMED_IAM \
+  --tags "${TAGS[@]}" \
+  --no-fail-on-empty-changeset
+
+output() {
+  aws cloudformation describe-stacks \
+    --region "$SITE_REGION" \
+    --stack-name "$STACK" \
+    --query "Stacks[0].Outputs[?OutputKey=='${1}'].OutputValue" \
+    --output text
+}
+
+BUCKET="$(output BucketName)"
+DISTRIBUTION="$(output DistributionId)"
+SITE_URL="$(output SiteUrl)"
+
+case "$BUCKET" in
+  codified-site-*) ;;
+  *)
+    echo "Refusing to upload. Unexpected bucket name."
+    exit 1
+    ;;
+esac
+if [[ "$BUCKET" != "$SITE_BUCKET_NAME" ]]; then
+  echo "Refusing to upload. Bucket ${BUCKET} is not ${SITE_BUCKET_NAME}."
+  exit 1
+fi
+
+aws s3 sync "$ROOT/frontend/src" "s3://${BUCKET}" \
+  --region "$SITE_REGION" \
+  --delete \
+  --cache-control "public, max-age=300"
+
+for page in index.html 404.html work.html articles.html; do
+  aws s3 cp "$ROOT/frontend/src/${page}" "s3://${BUCKET}/${page}" \
+    --region "$SITE_REGION" \
+    --cache-control "no-cache" \
+    --content-type "text/html; charset=utf-8"
+done
+
+aws cloudfront create-invalidation \
+  --distribution-id "$DISTRIBUTION" \
+  --paths "/*" \
+  --output text >/dev/null
+
+echo "Published ${SITE_URL}"
+echo "CloudFront hostname: https://$(output DistributionDomainName)"
+echo "Enquiries are in DynamoDB table $(output EnquiryTableName) in ${SITE_REGION}. This release does not send email."

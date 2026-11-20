@@ -1,0 +1,58 @@
+name: Deploy site
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "frontend/**"
+      - "backend/lambda/**"
+      - "backend/src/codified/enquiries.py"
+      - "infrastructure/site.yaml"
+      - "infrastructure/certificate.yaml"
+      - "scripts/deploy-site.sh"
+      - ".github/workflows/deploy-site.yml"
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-site
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Require the GitHub deploy role
+        env:
+          AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$AWS_DEPLOY_ROLE_ARN" ]; then
+            echo "Repository variable AWS_DEPLOY_ROLE_ARN is not set."
+            echo "From the repository root on Windows, run: powershell -File scripts/bootstrap-github-oidc.ps1"
+            exit 1
+          fi
+          case "$AWS_DEPLOY_ROLE_ARN" in
+            arn:aws:iam::*:role/codified-github-deploy) ;;
+            *)
+              echo "AWS_DEPLOY_ROLE_ARN must be the codified-github-deploy role."
+              exit 1
+              ;;
+          esac
+
+      - name: Assume the deploy role
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-southeast-2
+          role-session-name: codified-deploy
+
+      - name: Publish the site
+        run: bash scripts/deploy-site.sh

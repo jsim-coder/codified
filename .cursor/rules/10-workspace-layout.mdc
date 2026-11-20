@@ -1,0 +1,21 @@
+---
+description: Repository layout and where new work belongs
+alwaysApply: true
+---
+
+# Workspace layout
+
+This repository is a single Cursor workspace (open `codified.code-workspace` or the repo root).
+
+| Path | Purpose |
+| --- | --- |
+| `frontend/src/` | Live public site |
+| `frontend/previews/` | Local-only HTML experiments; not deployed |
+| `backend/` | Local server and enquiry validation. Python package root is `backend/src/codified/` |
+| `backend/lambda/enquiry/` | Lambda entry point, packaged at deploy time |
+| `backend/tests/` | Backend and page tests |
+| `infrastructure/` | Deployment definitions |
+| `docs/` | Product, architecture, security, delivery, operations, decisions, prompts |
+| `scripts/` | Maintainer scripts |
+
+Do not add application source at the repository root. Do not place secrets, environment files, or saved enquiries in git.
