@@ -262,6 +262,13 @@ input, textarea {
   color: var(--ink);
   font: 400 1rem var(--font-body);
 }
+.choice input {
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0.35rem 0 0;
+  padding: 0;
+  flex: none;
+}
 textarea { min-height: 8rem; resize: vertical; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; }
 .note { min-height: 1.4rem; color: var(--muted); }

@@ -1,0 +1,77 @@
+/* Preview only. The two customer paths are the visual. */
+.preview-flag {
+  background: var(--signal);
+  color: var(--signal-ink);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0.45rem 1rem;
+}
+.preview-hero { padding: 2.75rem 0 1.5rem; }
+.preview-hero h1 { font-size: clamp(2.7rem, 6vw, 4.8rem); max-width: 14ch; }
+.paths {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  align-items: stretch;
+}
+.path {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+}
+.path h2 { font-size: clamp(1.8rem, 3vw, 2.45rem); letter-spacing: -0.03em; }
+.needs { list-style: none; margin: 0.4rem 0 0; padding: 0; }
+.needs li {
+  display: grid;
+  grid-template-columns: 0.7rem 1fr;
+  gap: 0.75rem;
+  align-items: start;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+}
+.needs li::before {
+  content: "";
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-top: 0.5rem;
+  background: var(--index);
+  border-radius: 2px;
+}
+.do {
+  margin-top: auto;
+  padding: 1.15rem 1.2rem 1.25rem;
+  background: var(--deep);
+  color: var(--deep-ink);
+  border-radius: 1rem;
+}
+.do p { margin-top: 0.45rem; color: var(--deep-muted); }
+.do .kicker { color: var(--signal); padding-top: 0; }
+.steps, .fork {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.6rem;
+  margin-top: 1rem;
+}
+.step {
+  border: 1px solid rgb(246 241 230 / 28%);
+  border-radius: 999px;
+  padding: 0.35rem 0.8rem;
+  color: var(--deep-ink);
+  font-size: 0.92rem;
+}
+.arrow { color: var(--signal); font-family: var(--font-mono); }
+.fork { align-items: flex-start; }
+.fork-arms { display: grid; gap: 0.35rem; color: var(--deep-ink); font-size: 0.95rem; }
+.quiet-line { margin-top: 1.25rem; max-width: 40rem; color: var(--muted); }
+@media (max-width: 860px) {
+  .paths { grid-template-columns: 1fr; }
+}

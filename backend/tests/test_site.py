@@ -31,6 +31,61 @@ def test_version_is_the_ideation_release() -> None:
     assert __version__ == "0.1.0"
 
 
+def test_preview_landing_states_the_customer_paths() -> None:
+    preview = (REPO / "frontend" / "previews" / "landing.html").read_text(encoding="utf-8")
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert "Preview" in preview
+    assert "Small business and website creators" in preview
+    assert "You want to rehost the website you already have." in preview
+    assert "We partner with you to host your design." in preview
+    assert "We partner with you to build a working model." in preview
+    assert "your engineers" in preview
+    assert "Or you leave it with us." in preview
+    assert "noindex" in preview
+    for banned in BANNED_COPY:
+        assert banned not in preview
+    assert "previews" not in deploy
+
+
+def test_preview_three_keeps_preview_one_and_replaces_the_hero() -> None:
+    preview = (REPO / "frontend" / "previews" / "preview-3.html").read_text(encoding="utf-8")
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert "Enterprise software, re&#8209;engineered at AI speed." in preview
+    assert "even if you never change a single pixel on the front end." in preview
+    assert "Calculate your cloud savings" in preview
+    assert "Book a 20-min architecture review" in preview
+    assert 'href="/css/styles.css"' in preview
+    assert 'href="/previews/landing.css"' in preview
+    assert "consultancy.css" not in preview
+    assert "Small business and website creators" in preview
+    assert "We partner with you to host your design." in preview
+    assert "noindex" in preview
+    for banned in BANNED_COPY:
+        assert banned not in preview
+    assert "previews" not in deploy
+
+
+def test_consultancy_preview_is_local_only() -> None:
+    preview = (REPO / "frontend" / "previews" / "consultancy.html").read_text(encoding="utf-8")
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert "AI has transformed software." in preview
+    assert "New ideas" in preview
+    assert "Legacy modernisation" in preview
+    assert "AI workflow integration" in preview
+    assert "Audit and blueprint" in preview
+    assert "Secure deployment and handover" in preview
+    assert "Headshot to be added" in preview
+    assert "Chartered" not in preview
+    assert "noindex" in preview
+    assert "id=\"enquiry-form\"" in preview
+    for interest in INTERESTS:
+        assert f'value="{interest}"' in preview
+    for banned in BANNED_COPY:
+        assert banned not in preview
+    assert "innerHTML" not in preview
+    assert "previews" not in deploy
+
+
 def test_landing_page_states_the_practice() -> None:
     html = PAGE.read_text(encoding="utf-8")
     assert "One senior engineer." in html
@@ -143,6 +198,29 @@ def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path
     thread.start()
     port = server.server_address[1]
     try:
+        with urlopen(f"http://127.0.0.1:{port}/previews/landing.html", timeout=5) as response:
+            preview = response.read().decode("utf-8")
+            assert response.status == 200
+            assert "What you need. Then what we do." in preview
+
+        with urlopen(f"http://127.0.0.1:{port}/previews/consultancy.html", timeout=5) as response:
+            consultancy = response.read().decode("utf-8")
+            assert response.status == 200
+            assert "Schedule a discovery call" in consultancy
+
+        with urlopen(f"http://127.0.0.1:{port}/previews/preview-3.html", timeout=5) as response:
+            third = response.read().decode("utf-8")
+            assert response.status == 200
+            assert "re&#8209;engineered at AI speed." in third
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
+
+        hidden = Request(f"http://127.0.0.1:{port}/previews/../src/index.html", method="GET")
+        try:
+            urlopen(hidden, timeout=5)
+            raise AssertionError("preview path escaped the folder")
+        except HTTPError as error:
+            assert error.code == 404
+
         with urlopen(f"http://127.0.0.1:{port}/", timeout=5) as response:
             body = response.read().decode("utf-8")
             assert response.status == 200

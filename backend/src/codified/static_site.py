@@ -27,6 +27,36 @@ def site_root() -> Path:
     return Path(__file__).resolve().parents[3] / "frontend" / "src"
 
 
+def preview_root() -> Path:
+    return Path(__file__).resolve().parents[3] / "frontend" / "previews"
+
+
+def resolve_preview(url_path: str) -> Path | None:
+    """Map /previews/... onto frontend/previews. Reject anything outside that folder."""
+    root = preview_root().resolve()
+    relative = url_path.split("?", 1)[0].removeprefix("/previews").lstrip("/")
+    if relative == "":
+        relative = "landing.html"
+    parts = Path(relative).parts
+    if not parts or any(part in ("..", "") for part in parts):
+        return None
+    candidate = (root / relative).resolve()
+    if candidate != root and root not in candidate.parents:
+        return None
+    if not candidate.is_file():
+        return None
+    return candidate
+
+
+def _preview_type(path: Path) -> str:
+    return {
+        ".html": "text/html; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".js": "text/javascript; charset=utf-8",
+        ".svg": "image/svg+xml",
+    }.get(path.suffix.lower(), "application/octet-stream")
+
+
 class SiteHandler(SimpleHTTPRequestHandler):
     """Static files plus the local enquiry store. Directory listings are not exposed."""
 
@@ -51,6 +81,25 @@ class SiteHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def do_GET(self) -> None:  # noqa: N802 - stdlib name
+        path = self.path.split("?", 1)[0]
+        if path == "/previews" or path.startswith("/previews/"):
+            self._serve_preview(path)
+            return
+        super().do_GET()
+
+    def _serve_preview(self, url_path: str) -> None:
+        candidate = resolve_preview(url_path)
+        if candidate is None:
+            self.send_error(404, "Not found")
+            return
+        body = candidate.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", _preview_type(candidate))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self) -> None:  # noqa: N802 - stdlib name
         path = self.path.split("?", 1)[0]
@@ -144,6 +193,9 @@ def main() -> None:
     port = choose_port(preferred)
     server = make_server(host, port)
     print(f"Codified local site: http://{host}:{port}", flush=True)
+    print(f"Preview landing page: http://{host}:{port}/previews/landing.html", flush=True)
+    print(f"Consultancy preview: http://{host}:{port}/previews/consultancy.html", flush=True)
+    print(f"Preview 3: http://{host}:{port}/previews/preview-3.html", flush=True)
     print("HTML and CSS refresh when the browser reloads. No AWS resources are created.", flush=True)
     try:
         server.serve_forever()

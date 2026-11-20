@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Codified — preview 3</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,560;1,9..144,520&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Outfit:wght@400;500;600&amp;display=swap">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/previews/landing.css">
+  <link rel="stylesheet" href="/previews/preview-3.css">
+</head>
+<body>
+  <p class="preview-flag">Preview 3 · not on the public site</p>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="mark" href="/previews/preview-3.html"><span>codified</span><span class="mark-tld">.com.au</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#small-business">Small business</a>
+        <a href="#enterprise">Enterprise</a>
+        <a class="btn" href="#contact">Start a conversation</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="hero preview-hero">
+      <div class="sheet">
+        <p class="index">For you</p>
+        <h1>Enterprise software, re&#8209;engineered at AI speed.</h1>
+        <p class="lede">Using AI-accelerated engineering, I build new platforms or upgrade or refactor your existing site onto modern serverless cloud—slashing your ongoing hosting bills and unlocking instant scalability, even if you never change a single pixel on the front end.</p>
+        <div class="hero-actions">
+          <a class="btn" href="#contact">Calculate your cloud savings</a>
+          <a class="text-link" href="#contact">Book a 20-min architecture review</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="paths">
+        <article class="path" id="small-business">
+          <div>
+            <p class="kicker">Small business and website creators</p>
+            <h2>You need the site hosted.</h2>
+            <ul class="needs">
+              <li>You have an idea. It needs to be fully featured, hosted securely, and ready quickly. You do not want to pay the earth for it.</li>
+              <li>You want to rehost the website you already have.</li>
+            </ul>
+          </div>
+          <div class="do">
+            <p class="kicker">What we do</p>
+            <p>We partner with you to host your design. Then we take care of hosting the website.</p>
+            <div class="steps" aria-hidden="true">
+              <span class="step">Your design</span>
+              <span class="arrow">→</span>
+              <span class="step">We host it</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="path" id="enterprise">
+          <div>
+            <p class="kicker">Enterprises</p>
+            <h2>You need a working model.</h2>
+            <ul class="needs">
+              <li>You want to refactor old applications.</li>
+              <li>You want to move at speed, and the current process is in the way.</li>
+              <li>You want to integrate.</li>
+              <li>You want short-lived campaign applications.</li>
+              <li>You want new applications.</li>
+            </ul>
+          </div>
+          <div class="do">
+            <p class="kicker">What we do</p>
+            <p>We partner with you to build a working model. Then we work with your engineers to move it into your current environment. Or you leave it with us.</p>
+            <div class="fork" aria-hidden="true">
+              <span class="step">Working model</span>
+              <span class="arrow">→</span>
+              <div class="fork-arms">
+                <div>Your engineers move it in</div>
+                <div>Or we keep it</div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+      <p class="quiet-line">Hosting and the working model run on AWS. The site stays secure in how it is built, and a quiet site stays inexpensive.</p>
+    </section>
+
+    <section class="sheet" id="contact">
+      <div class="contact-grid">
+        <div>
+          <p class="index">Brief</p>
+          <h2>Tell us which one you are.</h2>
+          <p class="intro">A name, an email, and a short note are enough. Say whether this is a new idea, a rehost, or an enterprise working model.</p>
+        </div>
+        <form id="enquiry-form" action="/api/enquiries" method="post">
+          <div class="pair">
+            <div>
+              <label for="name">Name</label>
+              <input id="name" name="name" autocomplete="name" maxlength="80" required>
+            </div>
+            <div>
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            </div>
+          </div>
+          <div class="pair">
+            <div>
+              <label for="organisation">Organisation <span class="kicker">optional</span></label>
+              <input id="organisation" name="organisation" autocomplete="organization" maxlength="120">
+            </div>
+            <div>
+              <label for="phone">Phone <span class="kicker">optional</span></label>
+              <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40">
+            </div>
+          </div>
+          <fieldset>
+            <legend>Which one is this?</legend>
+            <label class="choice"><input type="radio" name="interest" value="idea" required> I have an idea and need it hosted</label>
+            <label class="choice"><input type="radio" name="interest" value="small-business"> I want to rehost my current website</label>
+            <label class="choice"><input type="radio" name="interest" value="enterprise"> Enterprise: a working model, then into our environment</label>
+          </fieldset>
+          <div>
+            <label for="message">The brief</label>
+            <textarea id="message" name="message" maxlength="2000" required></textarea>
+          </div>
+          <div class="hp" aria-hidden="true">
+            <label for="company_website">Company website</label>
+            <input id="company_website" name="company_website" tabindex="-1" autocomplete="off">
+          </div>
+          <button class="btn" type="submit">Send the brief</button>
+          <p id="enquiry-note" class="note" role="status"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Codified</strong>
+        <p>Strategic technology and security. Australia.</p>
+      </div>
+      <p class="fine">This preview is local only. The public page is unchanged.</p>
+    </div>
+  </footer>
+  <script src="/js/enquiry.js"></script>
+</body>
+</html>
