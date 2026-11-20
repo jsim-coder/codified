@@ -81,6 +81,9 @@ def test_preview_four_pins_the_light_palette_and_title() -> None:
     assert "Automate workflow to save precious time" in preview
     assert "We build the integration" in preview
     assert "Host the automation" in preview
+    assert "Explore the Possible" in preview
+    assert "Calculate your cloud savings" not in preview
+    assert 'src="/logo.png"' in preview
     assert "It's time to use AI to transform your applications" in preview
     assert "We partner with you to build a working model." in preview
     assert "--paper: #f3efe4" in styles
@@ -120,6 +123,13 @@ def test_landing_page_states_the_practice() -> None:
     assert "We build the integration" in html
     assert "It's time to use AI to transform your applications" in html
     assert "We partner with you to build a working model." in html
+    assert "Explore the Possible" in html
+    assert "Share your vision" in html
+    assert "Codified - Strategic technology and security – Australia" in html
+    assert ">Projects</a>" in html
+    assert "quiet site stays inexpensive" not in html
+    assert "Calculate your cloud savings" not in html
+    assert 'src="/logo.png"' in html
     assert "For you" not in html
     assert "noindex" not in html
     assert "id=\"enquiry-form\"" in html

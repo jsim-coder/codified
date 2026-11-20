@@ -4,9 +4,8 @@ Codified is a public website for a technology and security consulting practice. 
 
 Agreed facts:
 
-- The practice designs, builds, and hosts software on AWS. The homepage has three cards: creators, small business, and enterprise.
-- Creators: host a fully featured site quickly, or rehost an existing site. Codified hosts the design.
-- Small business: integrate the website with support software and automate the workflow. Codified builds the integration and hosts the automation.
+- The practice designs, builds, and hosts software on AWS. The homepage has two cards: creators and small business together, and enterprises.
+- Creators and small business share one card. It covers hosting a fully featured site or rehosting an existing one, and integrating the website with support software so the workflow can be automated. Codified hosts the design, builds the integration, and hosts the automation.
 - Enterprise work is introduced as using AI to transform applications toward lower cost, lower effort, and more secure systems. The offer on the page is still a working model, then the client's engineers move it into their environment, or Codified keeps it.
 - The homepage headline is “AI's Light Bulb Moment!”. It does not publish a savings figure.
 - The page does not publish a price, a phone number, an email address, a client name, a case study, or a performance multiplier.
