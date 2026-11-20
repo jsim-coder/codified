@@ -196,6 +196,7 @@ def main() -> None:
     print(f"Preview landing page: http://{host}:{port}/previews/landing.html", flush=True)
     print(f"Consultancy preview: http://{host}:{port}/previews/consultancy.html", flush=True)
     print(f"Preview 3: http://{host}:{port}/previews/preview-3.html", flush=True)
+    print(f"Preview 4: http://{host}:{port}/previews/preview-4.html", flush=True)
     print("HTML and CSS refresh when the browser reloads. No AWS resources are created.", flush=True)
     try:
         server.serve_forever()

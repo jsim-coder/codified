@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en-AU" class="daylight">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI's Light Bulb Moment!</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,560;1,9..144,520&amp;family=IBM+Plex+Mono:wght@400;500&amp;family=Outfit:wght@400;500;600&amp;display=swap">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/previews/landing.css">
+  <link rel="stylesheet" href="/previews/preview-4.css">
+</head>
+<body>
+  <p class="preview-flag">Preview 4 · local copy of the homepage</p>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="mark" href="/previews/preview-4.html"><span>codified</span><span class="mark-tld">.com.au</span></a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#creators">Creators</a>
+        <a href="#small-business">Small business</a>
+        <a href="#enterprise">Enterprises</a>
+        <a class="btn" href="#contact">Start a conversation</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="content">
+    <section class="hero home-hero">
+      <div class="sheet">
+        <h1>AI's Light Bulb Moment!</h1>
+        <p class="hook">Remember when it made sense to change your light bulbs to LEDs?</p>
+        <p class="lede">AI-accelerated development coupled with serverless cloud services is your website's Light Bulb moment. It makes sense to build new platforms or upgrade / refactor your existing site onto modern serverless cloud—slashing your ongoing hosting bills and unlocking instant scalability, even if you never change a single pixel on the front end.</p>
+        <div class="hero-actions">
+          <a class="btn" href="#contact">Calculate your cloud savings</a>
+          <a class="text-link" href="#contact">Book a 20-min architecture review</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="paths">
+        <article class="path" id="creators">
+          <div>
+            <p class="kicker">Creators</p>
+            <h2>Host your website fast</h2>
+            <ul class="needs">
+              <li>You have an idea. It needs to be fully featured, hosted securely, and ready quickly. You do not want to pay the earth for it.</li>
+              <li>You want to rehost the website you already have.</li>
+            </ul>
+          </div>
+          <div class="do">
+            <p class="kicker">What we do</p>
+            <p>We partner with you to host your design. Then we take care of hosting the website.</p>
+            <div class="steps" aria-hidden="true">
+              <span class="step">Your design</span>
+              <span class="arrow">→</span>
+              <span class="step">We host it</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="path" id="small-business">
+          <div>
+            <p class="kicker">Small business</p>
+            <h2>Automate workflow to save precious time</h2>
+            <ul class="needs">
+              <li>Need to integrate your website with your support software.</li>
+              <li>Automate workflows to save precious time.</li>
+            </ul>
+          </div>
+          <div class="do">
+            <p class="kicker">What we do</p>
+            <ul class="needs">
+              <li>We build the integration</li>
+              <li>Host the automation</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="path" id="enterprise">
+          <div>
+            <p class="kicker">Enterprises</p>
+            <h2>It's time to use AI to transform your applications to lower cost, lower effort and more secure applications.</h2>
+            <ul class="needs">
+              <li>You want to refactor old applications.</li>
+              <li>You want to move at speed, and the current process is in the way.</li>
+              <li>You want to integrate.</li>
+              <li>You want short-lived campaign applications.</li>
+              <li>You want new applications.</li>
+            </ul>
+          </div>
+          <div class="do">
+            <p class="kicker">What we do</p>
+            <p>We partner with you to build a working model. Then we work with your engineers to move it into your current environment. Or you leave it with us.</p>
+            <div class="fork" aria-hidden="true">
+              <span class="step">Working model</span>
+              <span class="arrow">→</span>
+              <div class="fork-arms">
+                <div>Your engineers move it in</div>
+                <div>Or we keep it</div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+      <p class="quiet-line">Hosting and the working model run on AWS. The site stays secure in how it is built, and a quiet site stays inexpensive.</p>
+    </section>
+
+    <section class="sheet" id="contact">
+      <div class="contact-grid">
+        <div>
+          <p class="index">Brief</p>
+          <h2>Tell us which one you are.</h2>
+          <p class="intro">A name, an email, and a short note are enough. Say whether this is a site to host, a workflow to automate, or an enterprise working model.</p>
+        </div>
+        <form id="enquiry-form" action="/api/enquiries" method="post">
+          <div class="pair">
+            <div>
+              <label for="name">Name</label>
+              <input id="name" name="name" autocomplete="name" maxlength="80" required>
+            </div>
+            <div>
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required>
+            </div>
+          </div>
+          <div class="pair">
+            <div>
+              <label for="organisation">Organisation <span class="kicker">optional</span></label>
+              <input id="organisation" name="organisation" autocomplete="organization" maxlength="120">
+            </div>
+            <div>
+              <label for="phone">Phone <span class="kicker">optional</span></label>
+              <input id="phone" name="phone" type="tel" autocomplete="tel" maxlength="40">
+            </div>
+          </div>
+          <fieldset>
+            <legend>Which one is this?</legend>
+            <label class="choice"><input type="radio" name="interest" value="idea" required> Creator: host a new idea or rehost a site</label>
+            <label class="choice"><input type="radio" name="interest" value="small-business"> Small business: integrate and automate</label>
+            <label class="choice"><input type="radio" name="interest" value="enterprise"> Enterprise: a working model, then into our environment</label>
+          </fieldset>
+          <div>
+            <label for="message">The brief</label>
+            <textarea id="message" name="message" maxlength="2000" required></textarea>
+          </div>
+          <div class="hp" aria-hidden="true">
+            <label for="company_website">Company website</label>
+            <input id="company_website" name="company_website" tabindex="-1" autocomplete="off">
+          </div>
+          <button class="btn" type="submit">Send the brief</button>
+          <p id="enquiry-note" class="note" role="status"></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div>
+        <strong>Codified</strong>
+        <p>Strategic technology and security. Australia.</p>
+      </div>
+      <p class="fine">This file is a local copy. The public homepage matches it.</p>
+    </div>
+  </footer>
+  <script src="/js/enquiry.js"></script>
+</body>
+</html>

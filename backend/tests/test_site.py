@@ -65,6 +65,32 @@ def test_preview_three_keeps_preview_one_and_replaces_the_hero() -> None:
     assert "previews" not in deploy
 
 
+def test_preview_four_pins_the_light_palette_and_title() -> None:
+    preview = (REPO / "frontend" / "previews" / "preview-4.html").read_text(encoding="utf-8")
+    styles = (REPO / "frontend" / "src" / "css" / "styles.css").read_text(encoding="utf-8")
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert "<title>AI's Light Bulb Moment!</title>" in preview
+    assert "<h1>AI's Light Bulb Moment!</h1>" in preview
+    assert "For you" not in preview
+    assert "Remember when it made sense to change your light bulbs to LEDs?" in preview
+    assert "your website's Light Bulb moment." in preview
+    assert "upgrade / refactor" in preview
+    assert 'class="daylight"' in preview
+    assert "Host your website fast" in preview
+    assert "We partner with you to host your design." in preview
+    assert "Automate workflow to save precious time" in preview
+    assert "We build the integration" in preview
+    assert "Host the automation" in preview
+    assert "It's time to use AI to transform your applications" in preview
+    assert "We partner with you to build a working model." in preview
+    assert "--paper: #f3efe4" in styles
+    assert "--deep: #141610" in styles
+    assert "noindex" in preview
+    for banned in BANNED_COPY:
+        assert banned not in preview
+    assert "previews" not in deploy
+
+
 def test_consultancy_preview_is_local_only() -> None:
     preview = (REPO / "frontend" / "previews" / "consultancy.html").read_text(encoding="utf-8")
     deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
@@ -88,11 +114,14 @@ def test_consultancy_preview_is_local_only() -> None:
 
 def test_landing_page_states_the_practice() -> None:
     html = PAGE.read_text(encoding="utf-8")
-    assert "One senior engineer." in html
-    assert "A team of agents." in html
-    assert "A website that will not cost the earth" in html
-    assert "Build outside the enterprise, then bring it in" in html
-    assert "AI to build. AI to secure. AI to manage." in html
+    assert "AI's Light Bulb Moment!" in html
+    assert "Host your website fast" in html
+    assert "Automate workflow to save precious time" in html
+    assert "We build the integration" in html
+    assert "It's time to use AI to transform your applications" in html
+    assert "We partner with you to build a working model." in html
+    assert "For you" not in html
+    assert "noindex" not in html
     assert "id=\"enquiry-form\"" in html
     assert "action=\"/api/enquiries\"" in html
     assert "<script src=\"/js/enquiry.js\"></script>" in html
@@ -214,6 +243,11 @@ def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path
             assert "re&#8209;engineered at AI speed." in third
             assert response.headers["X-Content-Type-Options"] == "nosniff"
 
+        with urlopen(f"http://127.0.0.1:{port}/previews/preview-4.html", timeout=5) as response:
+            fourth = response.read().decode("utf-8")
+            assert response.status == 200
+            assert "AI's Light Bulb Moment!" in fourth
+
         hidden = Request(f"http://127.0.0.1:{port}/previews/../src/index.html", method="GET")
         try:
             urlopen(hidden, timeout=5)
@@ -224,7 +258,8 @@ def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path
         with urlopen(f"http://127.0.0.1:{port}/", timeout=5) as response:
             body = response.read().decode("utf-8")
             assert response.status == 200
-            assert "One senior engineer." in body
+            assert "AI's Light Bulb Moment!" in body
+            assert "Host your website fast" in body
             for name, value in SECURITY_HEADERS.items():
                 assert response.headers[name] == value
 
