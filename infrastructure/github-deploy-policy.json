@@ -21,9 +21,7 @@
         "cloudformation:CancelUpdateStack"
       ],
       "Resource": [
-        "arn:aws:cloudformation:ap-southeast-2:__ACCOUNT_ID__:stack/codified-site",
         "arn:aws:cloudformation:ap-southeast-2:__ACCOUNT_ID__:stack/codified-site/*",
-        "arn:aws:cloudformation:us-east-1:__ACCOUNT_ID__:stack/codified-certificate",
         "arn:aws:cloudformation:us-east-1:__ACCOUNT_ID__:stack/codified-certificate/*"
       ]
     },
@@ -220,8 +218,7 @@
         "apigateway:POST",
         "apigateway:PUT",
         "apigateway:PATCH",
-        "apigateway:DELETE",
-        "apigateway:TagResource"
+        "apigateway:DELETE"
       ],
       "Resource": [
         "arn:aws:apigateway:ap-southeast-2::/apis",
