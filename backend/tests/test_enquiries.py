@@ -11,7 +11,14 @@ from botocore.exceptions import ClientError
 from codified.enquiries import (
     SUCCESS_MESSAGE,
     EnquiryRejected,
+    COMPLETE_NOTE,
     accept_enquiry,
+    accept_update,
+    acknowledgement_subject,
+    acknowledgement_text,
+    alert_text,
+    describe_enquiry,
+    next_enquiry_state,
     parse_body,
 )
 
@@ -52,6 +59,8 @@ def test_valid_enquiry_shapes_the_item() -> None:
     assert "phone" not in item
     assert "company_website" not in item
     assert "ip" not in item
+    assert item["status"] == "open"
+    assert item["comments"] == "[]"
 
 
 def test_blank_optional_fields_are_omitted() -> None:
@@ -106,11 +115,17 @@ class _Table:
     def __init__(self, fail: bool = False) -> None:
         self.fail = fail
         self.items: list[dict] = []
+        self.rows: list[dict] = []
 
     def put_item(self, **kwargs):  # noqa: ANN003 - boto shape
         if self.fail:
             raise ClientError({"Error": {"Code": "ProvisionedThroughputExceededException"}}, "PutItem")
         self.items.append(kwargs)
+
+    def query(self, **kwargs):  # noqa: ANN003 - boto shape
+        assert kwargs["KeyConditionExpression"] == "pk = :pk"
+        assert kwargs["ScanIndexForward"] is False
+        return {"Items": self.rows}
 
 
 def _event(body: dict[str, str]) -> dict[str, object]:
@@ -170,3 +185,126 @@ def test_handler_source_does_not_log_the_brief() -> None:
     source = (REPO / "backend" / "lambda" / "enquiry" / "enquiry_handler.py").read_text(encoding="utf-8")
     assert 'print(f"enquiry save failed code=' in source
     assert "enquiry[" not in source.split("print", 1)[1]
+
+
+def test_alert_and_admin_view_use_sydney_time() -> None:
+    item = accept_enquiry(_fields(), now=NOW)
+    assert item is not None
+    text = alert_text(item)
+    assert "New website brief." in text
+    assert "Name: Avery Chen" in text
+    assert "Email: avery@example.com" in text
+    assert "Organisation: North Pier" in text
+    assert "Work: Small business" in text
+    assert "We want a booking form on AWS." in text
+    assert "20 Nov 2026 12:15 AEDT" in text
+    described = describe_enquiry(item)
+    assert described["received"] == "20 Nov 2026 12:15 AEDT"
+    assert described["interest"] == "Small business"
+    assert described["status"] == "open"
+    assert described["comments"] == []
+
+
+def test_admin_can_add_a_note_and_complete_a_brief() -> None:
+    item = accept_enquiry(_fields(), now=NOW)
+    assert item is not None
+    change = accept_update(json.dumps({"id": item["sk"], "comment": "Called back.", "status": "complete"}))
+    stored = next_enquiry_state(item, change, now=NOW)
+    assert stored["status"] == "complete"
+    assert "Called back." in stored["comments"]
+    assert COMPLETE_NOTE in stored["comments"]
+    described = describe_enquiry({**item, **stored})
+    assert described["comments"][-1]["text"] == COMPLETE_NOTE
+    assert described["comments"][-1]["at"] == "20 Nov 2026 12:15 AEDT"
+    again = next_enquiry_state({**item, **stored}, {"status": "complete"}, now=NOW)
+    assert again["comments"].count(COMPLETE_NOTE) == 1
+    with pytest.raises(EnquiryRejected) as error:
+        accept_update(json.dumps({"id": "not-an-id", "status": "complete"}))
+    assert error.value.message == "That brief was not found."
+
+
+class _Mailer:
+    def __init__(self, fail: bool = False) -> None:
+        self.fail = fail
+        self.calls: list[dict] = []
+
+    def send_email(self, **kwargs):  # noqa: ANN003 - boto shape
+        if self.fail:
+            raise ClientError({"Error": {"Code": "MessageRejected"}}, "SendEmail")
+        self.calls.append(kwargs)
+
+
+def test_handler_emails_the_configured_inbox(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENQUIRY_TABLE", "codified-enquiries")
+    monkeypatch.setenv("NOTIFY_EMAIL", "James.Renouf@gmail.com")
+    table = _Table()
+    mailer = _Mailer()
+    response = enquiry_handler.handle(_event(_fields()), table=table, mailer=mailer, now=NOW)
+    assert response["statusCode"] == 201
+    assert mailer.calls[0]["Source"] == "James.Renouf@gmail.com"
+    assert mailer.calls[0]["Destination"]["ToAddresses"] == ["James.Renouf@gmail.com"]
+    assert mailer.calls[0]["Message"]["Subject"]["Data"] == "New Codified brief"
+    assert mailer.calls[1]["Destination"]["ToAddresses"] == ["avery@example.com"]
+    visitor = {"name": "Avery Chen", "email": "avery@example.com"}
+    assert mailer.calls[1]["Message"]["Subject"]["Data"] == acknowledgement_subject(visitor)
+    assert mailer.calls[1]["Message"]["Body"]["Text"]["Data"] == acknowledgement_text(visitor)
+    assert "avery@example.com" not in response["body"] or json.loads(response["body"])["message"] == SUCCESS_MESSAGE
+
+
+def test_handler_still_saves_when_the_alert_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENQUIRY_TABLE", "codified-enquiries")
+    monkeypatch.setenv("NOTIFY_EMAIL", "James.Renouf@gmail.com")
+    table = _Table()
+    response = enquiry_handler.handle(_event(_fields()), table=table, mailer=_Mailer(fail=True), now=NOW)
+    assert response["statusCode"] == 201
+    assert table.items
+
+
+def test_acknowledgement_comes_from_the_template() -> None:
+    template = (REPO / "backend" / "src" / "codified" / "acknowledgement.txt").read_text(encoding="utf-8")
+    assert "\nWe have your brief\n" in template
+    assert "{name}" in template
+    visitor = {"name": "Avery {Chen}", "email": "avery@example.com"}
+    assert acknowledgement_subject(visitor) == "We have your brief"
+    text = acknowledgement_text(visitor)
+    assert text.startswith("Thanks Avery {Chen}.")
+    assert text.endswith("\n")
+
+
+def test_honeypot_does_not_send_an_alert(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NOTIFY_EMAIL", "James.Renouf@gmail.com")
+    mailer = _Mailer()
+    response = enquiry_handler.handle(
+        _event(_fields(company_website="https://spam.example")),
+        table=_Table(),
+        mailer=mailer,
+        now=NOW,
+    )
+    assert response["statusCode"] == 200
+    assert mailer.calls == []
+
+
+def _admin_event(method: str, path: str, body: str = "") -> dict[str, object]:
+    return {
+        "headers": {"content-type": "application/json"},
+        "body": body,
+        "requestContext": {
+            "http": {"method": method, "path": path},
+            "authorizer": {"jwt": {"claims": {"cognito:groups": "admin"}}},
+        },
+    }
+
+
+def test_list_requires_an_admin_and_returns_briefs(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENQUIRY_TABLE", "codified-enquiries")
+    item = accept_enquiry(_fields(), now=NOW)
+    assert item is not None
+    table = _Table()
+    table.rows = [{key: {"S": value} for key, value in item.items()}]
+    denied = enquiry_handler.handle({"requestContext": {"http": {"method": "GET", "path": "/api/enquiries"}}}, table=table)
+    assert denied["statusCode"] == 401
+    listed = enquiry_handler.handle(_admin_event("GET", "/api/enquiries"), table=table)
+    assert listed["statusCode"] == 200
+    payload = json.loads(listed["body"])
+    assert payload["enquiries"][0]["email"] == "avery@example.com"
+    assert payload["enquiries"][0]["interest"] == "Small business"

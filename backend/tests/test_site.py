@@ -28,7 +28,7 @@ BANNED_COPY = (
 
 
 def test_version_is_the_ideation_release() -> None:
-    assert __version__ == "0.1.0"
+    assert __version__ == "0.2.0"
 
 
 def test_preview_landing_states_the_customer_paths() -> None:
@@ -118,15 +118,16 @@ def test_consultancy_preview_is_local_only() -> None:
 def test_landing_page_states_the_practice() -> None:
     html = PAGE.read_text(encoding="utf-8")
     assert "AI's Light Bulb Moment!" in html
-    assert "Host your website fast" in html
-    assert "Automate workflow to save precious time" in html
+    assert "Host your websites fast" in html
+    assert "Automate workflows to save precious time" in html
     assert "We build the integration" in html
-    assert "It's time to use AI to transform your applications" in html
+    assert "Use AI to transform your applications - fast!" in html
     assert "We partner with you to build a working model." in html
     assert "Explore the Possible" in html
     assert "Share your vision" in html
     assert "Codified - Strategic technology and security – Australia" in html
     assert ">Projects</a>" in html
+    assert 'href="/admin.html">Admin</a>' in html
     assert "quiet site stays inexpensive" not in html
     assert "Calculate your cloud savings" not in html
     assert 'src="/logo.png"' in html
@@ -153,6 +154,20 @@ def test_forthcoming_pages_do_not_invent_work() -> None:
         assert "Case study" not in page
         for banned in BANNED_COPY:
             assert banned not in page
+
+
+def test_admin_page_is_private_and_does_not_inject_html() -> None:
+    page = (site_root() / "admin.html").read_text(encoding="utf-8")
+    script = (site_root() / "js" / "admin.js").read_text(encoding="utf-8")
+    config = (site_root() / "js" / "admin-config.js").read_text(encoding="utf-8")
+    assert "noindex" in page
+    assert "Briefs" in page
+    assert "gmail" not in page
+    assert "mailto:" not in page
+    assert "window.CODIFIED_ADMIN = null;" in config
+    assert "textContent" in script
+    for banned in ("innerHTML", "eval(", "document.write", "new Function"):
+        assert banned not in script
 
 
 def test_page_script_does_not_inject_html() -> None:
@@ -193,9 +208,19 @@ def test_template_is_private_https_and_low_cost() -> None:
     assert "AWS::ApiGatewayV2::Api" in template
     assert "PAY_PER_REQUEST" in template
     assert "dynamodb:PutItem" in template
+    assert "dynamodb:Query" in template
+    assert "dynamodb:GetItem" in template
+    assert "dynamodb:UpdateItem" in template
     assert "dynamodb:Scan" not in template
-    assert "dynamodb:Query" not in template
-    assert "dynamodb:GetItem" not in template
+    assert "ses:SendEmail" in template
+    assert "ses:FromAddress" in template
+    assert "AWS::Cognito::UserPool" in template
+    assert "GenerateSecret: false" in template
+    assert 'MfaConfiguration: "ON"' in template
+    assert "GET /api/enquiries" in template
+    assert "POST /api/enquiries/update" in template
+    assert "James.Renouf@gmail.com" in template
+    assert "waterrelief" not in template
     assert "POST /api/enquiries" in template
     assert "ThrottlingRateLimit: 2" in template
     assert "ThrottlingBurstLimit: 5" in template
@@ -204,6 +229,7 @@ def test_template_is_private_https_and_low_cost() -> None:
     assert "DeletionPolicy: Retain" in template
     assert "codified-artifacts-" in deploy
     assert "previews" not in deploy
+    assert "acknowledgement.txt" in deploy
 
 
 def test_github_deploy_has_no_long_lived_keys() -> None:
@@ -223,8 +249,9 @@ def test_github_deploy_has_no_long_lived_keys() -> None:
     assert "dynamodb:CreateTable" in policy
     assert "iam:PassRole" in policy
     assert "lambda.amazonaws.com" in policy
-    assert "cognito-idp:" not in policy
-    assert "ses:" not in policy
+    assert "cognito-idp:CreateUserPool" in policy
+    assert "ses:CreateEmailIdentity" in policy
+    assert "ses:SendEmail" not in policy
     for forbidden in ("s3:*", "iam:*", "lambda:*", "dynamodb:*", "dynamodb:PutItem"):
         assert forbidden not in policy
 
@@ -269,7 +296,7 @@ def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path
             body = response.read().decode("utf-8")
             assert response.status == 200
             assert "AI's Light Bulb Moment!" in body
-            assert "Host your website fast" in body
+            assert "Host your websites fast" in body
             for name, value in SECURITY_HEADERS.items():
                 assert response.headers[name] == value
 
@@ -309,6 +336,22 @@ def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path
         stored = json.loads(store.read_text(encoding="utf-8"))
         assert stored["interest"] == "enterprise"
         assert stored["email"] == "avery@example.com"
+
+        with urlopen(f"http://127.0.0.1:{port}/api/enquiries", timeout=5) as response:
+            listed = json.loads(response.read().decode("utf-8"))
+            assert response.status == 200
+            assert listed["enquiries"][0]["email"] == "avery@example.com"
+            assert listed["enquiries"][0]["interest"] == "Enterprise"
+        note = json.dumps({"id": stored["sk"], "comment": "Replied.", "status": "complete"}).encode("utf-8")
+        update = Request(
+            f"http://127.0.0.1:{port}/api/enquiries/update",
+            data=note,
+            headers={"content-type": "application/json"},
+            method="POST",
+        )
+        with urlopen(update, timeout=5) as response:
+            assert response.status == 200
+            assert json.loads(response.read().decode("utf-8"))["ok"] is True
 
         blocked = Request(f"http://127.0.0.1:{port}/", data=b"{}", method="POST")
         try:

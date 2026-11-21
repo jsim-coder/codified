@@ -90,6 +90,7 @@ rm -rf "$BUILD"
 mkdir -p "$BUILD"
 cp "$ROOT/backend/lambda/enquiry/enquiry_handler.py" "$BUILD/enquiry_handler.py"
 cp "$ROOT/backend/src/codified/enquiries.py" "$BUILD/enquiries.py"
+cp "$ROOT/backend/src/codified/acknowledgement.txt" "$BUILD/acknowledgement.txt"
 PACKAGED="$ROOT/build/site.packaged.yaml"
 aws cloudformation package \
   --region "$SITE_REGION" \
@@ -98,11 +99,17 @@ aws cloudformation package \
   --s3-prefix lambda \
   --output-template-file "$PACKAGED"
 
+NOTIFY="${CODIFIED_ENQUIRY_NOTIFY_EMAIL:-}"
+NOTIFY_OVERRIDE=()
+if [[ -n "$NOTIFY" ]]; then
+  NOTIFY_OVERRIDE=("NotifyEmail=${NOTIFY}")
+fi
+
 aws cloudformation deploy \
   --region "$SITE_REGION" \
   --stack-name "$STACK" \
   --template-file "$PACKAGED" \
-  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=ideation" "CertificateArn=${CERTIFICATE_ARN}" \
+  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=ideation" "CertificateArn=${CERTIFICATE_ARN}" "${NOTIFY_OVERRIDE[@]}" \
   --capabilities CAPABILITY_NAMED_IAM \
   --tags "${TAGS[@]}" \
   --no-fail-on-empty-changeset
@@ -131,17 +138,54 @@ if [[ "$BUCKET" != "$SITE_BUCKET_NAME" ]]; then
   exit 1
 fi
 
+ADMIN_DOMAIN="$(output AdminHostedUiDomain)"
+ADMIN_CLIENT="$(output AdminUserPoolClientId)"
+case "$ADMIN_DOMAIN" in
+  *[!A-Za-z0-9.-]*) echo "Admin sign-in domain was not a hostname."; exit 1 ;;
+esac
+case "$ADMIN_CLIENT" in
+  *[!A-Za-z0-9]*) echo "Admin client id was not expected."; exit 1 ;;
+esac
+mkdir -p "$ROOT/build"
+printf 'window.CODIFIED_ADMIN = { domain: "%s", clientId: "%s" };\n' "$ADMIN_DOMAIN" "$ADMIN_CLIENT" > "$ROOT/build/admin-config.js"
+
 aws s3 sync "$ROOT/frontend/src" "s3://${BUCKET}" \
   --region "$SITE_REGION" \
   --delete \
   --cache-control "public, max-age=300"
 
-for page in index.html 404.html work.html articles.html; do
+for page in index.html 404.html work.html articles.html admin.html; do
   aws s3 cp "$ROOT/frontend/src/${page}" "s3://${BUCKET}/${page}" \
     --region "$SITE_REGION" \
     --cache-control "no-cache" \
     --content-type "text/html; charset=utf-8"
 done
+
+aws s3 cp "$ROOT/build/admin-config.js" "s3://${BUCKET}/js/admin-config.js" \
+  --region "$SITE_REGION" \
+  --cache-control "no-cache" \
+  --content-type "text/javascript; charset=utf-8"
+
+ADMIN_POOL="$(output AdminUserPoolId)"
+# The Windows AWS CLI cannot read a Git Bash path that contains spaces.
+LOGIN_STAGE="${TMPDIR:-/tmp}/codified-admin-login"
+rm -rf "$LOGIN_STAGE"
+mkdir -p "$LOGIN_STAGE"
+cp "$ROOT/infrastructure/admin-login.css" "$LOGIN_STAGE/admin-login.css"
+cp "$ROOT/frontend/src/logo.png" "$LOGIN_STAGE/logo.png"
+if command -v cygpath >/dev/null 2>&1; then
+  CSS_FILE="$(cygpath -w "$LOGIN_STAGE/admin-login.css")"
+  LOGO_FILE="$(cygpath -w "$LOGIN_STAGE/logo.png")"
+else
+  CSS_FILE="$LOGIN_STAGE/admin-login.css"
+  LOGO_FILE="$LOGIN_STAGE/logo.png"
+fi
+aws cognito-idp set-ui-customization \
+  --region "$SITE_REGION" \
+  --user-pool-id "$ADMIN_POOL" \
+  --client-id "$ADMIN_CLIENT" \
+  --css "file://${CSS_FILE}" \
+  --image-file "fileb://${LOGO_FILE}"
 
 aws cloudfront create-invalidation \
   --distribution-id "$DISTRIBUTION" \
@@ -150,4 +194,5 @@ aws cloudfront create-invalidation \
 
 echo "Published ${SITE_URL}"
 echo "CloudFront hostname: https://$(output DistributionDomainName)"
-echo "Enquiries are in DynamoDB table $(output EnquiryTableName) in ${SITE_REGION}. This release does not send email."
+echo "Briefs are in DynamoDB table $(output EnquiryTableName) in ${SITE_REGION}."
+echo "Alerts go to the template address unless CODIFIED_ENQUIRY_NOTIFY_EMAIL replaces it. The first address is the sender and must be verified in Amazon SES. Cognito emails the admin a temporary password."

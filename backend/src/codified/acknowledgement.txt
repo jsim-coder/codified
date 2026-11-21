@@ -1,0 +1,5 @@
+# The first line is the subject. After the blank line is the message.
+# {name} is replaced with the name from the brief.
+We have your brief
+
+Thanks {name}. We have your brief and will reply by email.

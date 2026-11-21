@@ -5,11 +5,13 @@
   }
   var note = document.getElementById("enquiry-note");
   var button = form.querySelector("button[type='submit']");
+  var sending = false;
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    if (!button || !note) {
+    if (!button || !note || sending) {
       return;
     }
+    sending = true;
     button.disabled = true;
     note.textContent = "";
     var interest = "";
@@ -31,17 +33,23 @@
       headers: {"content-type": "application/json"},
       body: JSON.stringify(payload)
     }).then(function (response) {
+      var type = response.headers.get("content-type") || "";
+      if (type.indexOf("application/json") === -1) {
+        note.textContent = "We could not save that brief. Please try again.";
+        return;
+      }
       return response.json().then(function (body) {
         note.textContent = (body && body.message) || "We could not save that brief. Please try again.";
-        if (!response.ok) {
-          button.disabled = false;
+        if (response.ok) {
+          form.reset();
         }
       }, function () {
         note.textContent = "We could not save that brief. Please try again.";
-        button.disabled = false;
       });
     }).catch(function () {
       note.textContent = "We could not save that brief. Please try again.";
+    }).then(function () {
+      sending = false;
       button.disabled = false;
     });
   });

@@ -4,11 +4,11 @@ The site stack is `codified-site` in **ap-southeast-2**. That stack creates the 
 
 ## Cost
 
-While traffic is low, the bill should be the hosted zone you already pay for, plus a few cents of S3 and CloudFront after the free tier. ACM certificates are free. The enquiry table is on-demand, so an idle table is not charged for reads or writes. Lambda is charged per request after its free tier. The function is 128 MB and is not provisioned. WAF and NAT are not part of this stack. Each deploy sends one CloudFront invalidation. The first 1,000 invalidation paths in a month are free. This release does not send email.
+While traffic is low, the bill should be the hosted zone you already pay for, plus a few cents of S3 and CloudFront after the free tier. ACM certificates are free. The enquiry table is on-demand, so an idle table is not charged for reads or writes. Lambda is charged per request after its free tier. The function is 256 MB and is not provisioned. Cognito has no charge for this size of user pool. SES charges for each alert after the free tier. WAF and NAT are not part of this stack. Each deploy sends one CloudFront invalidation. The first 1,000 invalidation paths in a month are free.
 
 ## Where a brief goes
 
-Submit one enquiry with a clearly fake name and email address. Confirm the item in `codified-enquiries`. The partition key is `ENQUIRY`. Then delete that item. The site does not email anyone.
+Submit one enquiry with a clearly fake name and an email address you can open. Confirm the item in `codified-enquiries`, confirm the alert arrives at the configured inbox, and confirm the acknowledgement arrives. The wording of that acknowledgement is `backend/src/codified/acknowledgement.txt`. The partition key is `ENQUIRY`. Then delete that item. Open `/admin.html`, sign in, and confirm the same brief is listed. Cognito emails the admin a temporary password the first time the user pool is created. The form button returns to normal after the reply, whether the brief was saved or not.
 
 ## From this laptop
 

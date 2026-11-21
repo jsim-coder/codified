@@ -6,3 +6,4 @@
 | [0002](ADR-0002-static-cloudfront.md) | Static CloudFront site, not Lambda rendering |
 | [0003](ADR-0003-github-oidc.md) | GitHub OIDC deploy |
 | [0004](ADR-0004-enquiry-storage.md) | Enquiry storage without email or an admin list |
+| [0005](ADR-0005-brief-alerts-and-admin.md) | Brief alerts and an authenticated admin list |

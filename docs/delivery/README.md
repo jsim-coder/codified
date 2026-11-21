@@ -1,6 +1,6 @@
 # Delivery
 
-## v0.1.0 acceptance
+## v0.2.0 acceptance
 
 - The concept page states the practice, the two services, and the build / secure / manage approach, without a price, a client, or a borrowed line from another firm's site.
 - Work and articles exist as pages and say they are empty.
@@ -9,12 +9,17 @@
 - The site template keeps the bucket private, redirects HTTP to HTTPS, and does not add WAF, NAT, or provisioned capacity.
 - GitHub deploy uses OIDC. The workflow contains no access key.
 
-Manual check: run the local site, submit the form, and confirm `.local/enquiries.jsonl` gained one line. On AWS, confirm one item in `codified-enquiries`, then delete the test item.
+Manual check: run the local site, submit the form, and confirm `.local/enquiries.jsonl` gained one line. Open `/admin.html` on that same computer and confirm the brief is listed. On AWS, confirm one item in `codified-enquiries` and one alert email, then delete the test item. Sign in at `/admin.html` and confirm the same brief is there.
+
+## Alerts and the admin list
+
+- A valid brief is stored and, when an inbox is configured, an alert is sent and the visitor is acknowledged. A failed email still leaves the brief saved. A filled honeypot is not stored and is not emailed.
+- Marking a brief complete records one timestamped note. Marking it complete again does not add a second copy.
+- The live list and any note or status change require an admin token. The public form cannot set a status or a note.
+- `/admin.html` is not indexed, and the page does not print the alert inbox.
 
 ## Next increments
 
-- Email a verified inbox when a brief is saved.
-- A private way to read briefs, with authentication, before any list is on the site.
 - Real example pages and articles, only after there is something to show.
 - WAF and access logs before the site is treated as a production launch.
 

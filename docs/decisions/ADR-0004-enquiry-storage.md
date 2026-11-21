@@ -1,6 +1,6 @@
 # ADR-0004: Enquiry storage without email or an admin list
 
-- Status: Accepted
+- Status: Accepted. The no-email and no-admin parts are superseded by [ADR-0005](ADR-0005-brief-alerts-and-admin.md).
 - Date: 2026-11-20
 
 ## Context

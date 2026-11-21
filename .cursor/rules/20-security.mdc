@@ -7,7 +7,7 @@ alwaysApply: true
 
 - Never commit secrets, private keys, tokens, credentials, or saved enquiries.
 - Use environment variables or IAM roles for deployment. Do not put access keys in GitHub.
-- Apply least-privilege IAM. The enquiry function may put an item. It may not scan or query the table.
+- Apply least-privilege IAM. A public brief may only be stored. A signed-in admin may query that one partition and update a note or status. The function may not scan the table. Mail may be sent only from the configured sender address.
 - Do not rely on frontend controls for security.
 - Treat all client input as untrusted.
 - Use secure defaults: private S3, HTTPS only, and the response headers in `security_headers.py`.

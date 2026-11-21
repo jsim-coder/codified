@@ -25,6 +25,21 @@ Parameters:
     Type: String
     AllowedPattern: "^arn:aws:acm:us-east-1:[0-9]{12}:certificate/.+"
     Description: Certificate created in us-east-1 for this CloudFront distribution.
+  NotifyEmail:
+    Type: String
+    Default: James.Renouf@gmail.com
+    AllowedPattern: '^$|^[^@\s,]+@[^@\s,]+\.[^@\s,]+(,[^@\s,]+@[^@\s,]+\.[^@\s,]+)*$'
+    Description: >
+      Comma-separated inboxes that receive brief alerts. The first address
+      sends the message and must be verified in Amazon SES. Leave blank to
+      save briefs without email.
+
+Conditions:
+  HasNotifyEmail: !Not [!Equals [!Ref NotifyEmail, ""]]
+  HasSecondNotifyEmail: !Not
+    - !Equals
+      - !Select [1, !Split [",", !Sub "${NotifyEmail}," ]]
+      - ""
 
 Resources:
   SiteBucket:
@@ -87,7 +102,7 @@ Resources:
             ReferrerPolicy: strict-origin-when-cross-origin
             Override: true
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; object-src 'none'; upgrade-insecure-requests"
+            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com; object-src 'none'; upgrade-insecure-requests"
             Override: true
           XSSProtection:
             Protection: false
@@ -310,8 +325,52 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: dynamodb:PutItem
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                  - dynamodb:GetItem
+                  - dynamodb:UpdateItem
                 Resource: !GetAtt EnquiryTable.Arn
+
+  EnquiryMailPolicy:
+    Type: AWS::IAM::Policy
+    Condition: HasNotifyEmail
+    Properties:
+      PolicyName: send-enquiry-alert
+      Roles:
+        - !Ref EnquiryRole
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: ses:SendEmail
+            Resource: !Sub
+              - "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${FromAddress}"
+              - FromAddress: !Select [0, !Split [",", !Ref NotifyEmail]]
+          # A visitor address is not an SES identity. SendEmail is also allowed
+          # to any recipient, and only when the From address is the configured sender.
+          - Effect: Allow
+            Action: ses:SendEmail
+            Resource: "*"
+            Condition:
+              StringEquals:
+                ses:FromAddress: !Select [0, !Split [",", !Ref NotifyEmail]]
+          - !If
+            - HasSecondNotifyEmail
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: !Sub
+                - "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${SecondAddress}"
+                - SecondAddress: !Select [1, !Split [",", !Sub "${NotifyEmail}," ]]
+            - !Ref AWS::NoValue
+
+  # The sender identity already exists in this account and is verified.
+  # A normal stack update cannot adopt it, so only further inboxes are created here.
+  EnquiryEmailIdentityExtra:
+    Type: AWS::SES::EmailIdentity
+    Condition: HasSecondNotifyEmail
+    Properties:
+      EmailIdentity: !Select [1, !Split [",", !Sub "${NotifyEmail}," ]]
 
   EnquiryFunction:
     Type: AWS::Lambda::Function
@@ -323,12 +382,13 @@ Resources:
         - arm64
       Handler: enquiry_handler.handler
       Role: !GetAtt EnquiryRole.Arn
-      Timeout: 8
-      MemorySize: 128
+      Timeout: 10
+      MemorySize: 256
       Code: ../build/enquiry-lambda
       Environment:
         Variables:
           ENQUIRY_TABLE: !Ref EnquiryTable
+          NOTIFY_EMAIL: !Ref NotifyEmail
       Tags:
         - Key: Application
           Value: codified
@@ -384,6 +444,168 @@ Resources:
         - ApiId: !Ref EnquiryHttpApi
           Stage: $default
 
+  AdminUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: codified-admin
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      UsernameConfiguration:
+        CaseSensitive: false
+      MfaConfiguration: "ON"
+      EnabledMfas:
+        - SOFTWARE_TOKEN_MFA
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - Name: verified_email
+            Priority: 1
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+      UserPoolTags:
+        Project: codified
+        Environment: !Ref Environment
+
+  AdminUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: codified-admin
+      UserPoolId: !Ref AdminUserPool
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - openid
+        - email
+      CallbackURLs:
+        - !Sub "https://${DomainName}/admin.html"
+        - !Sub "https://www.${DomainName}/admin.html"
+        - "http://localhost:8765/admin.html"
+      LogoutURLs:
+        - !Sub "https://${DomainName}/admin.html"
+        - !Sub "https://www.${DomainName}/admin.html"
+        - "http://localhost:8765/admin.html"
+      SupportedIdentityProviders:
+        - COGNITO
+      ExplicitAuthFlows:
+        - ALLOW_USER_AUTH
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+      RefreshTokenRotation:
+        Feature: ENABLED
+        RetryGracePeriodSeconds: 10
+      AccessTokenValidity: 1
+      IdTokenValidity: 1
+      RefreshTokenValidity: 12
+      TokenValidityUnits:
+        AccessToken: hours
+        IdToken: hours
+        RefreshToken: hours
+      AuthSessionValidity: 15
+      ReadAttributes:
+        - email
+        - email_verified
+      WriteAttributes:
+        - email
+
+  AdminUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub "codified-${AWS::AccountId}"
+      UserPoolId: !Ref AdminUserPool
+      ManagedLoginVersion: 1
+
+  AdminGroup:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: admin
+      Description: Can read website briefs
+      UserPoolId: !Ref AdminUserPool
+      Precedence: 1
+
+  AdminUser:
+    Type: AWS::Cognito::UserPoolUser
+    Properties:
+      UserPoolId: !Ref AdminUserPool
+      Username: james.renouf@gmail.com
+      DesiredDeliveryMediums:
+        - EMAIL
+      UserAttributes:
+        - Name: email
+          Value: james.renouf@gmail.com
+        - Name: email_verified
+          Value: "true"
+
+  AdminUserGroup:
+    Type: AWS::Cognito::UserPoolUserToGroupAttachment
+    Properties:
+      GroupName: !Ref AdminGroup
+      Username: !Ref AdminUser
+      UserPoolId: !Ref AdminUserPool
+    DependsOn: AdminUser
+
+  EnquiryAuthorizer:
+    Type: AWS::ApiGatewayV2::Authorizer
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      AuthorizerType: JWT
+      Name: admin-jwt
+      IdentitySource:
+        - $request.header.Authorization
+      JwtConfiguration:
+        Audience:
+          - !Ref AdminUserPoolClient
+        Issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${AdminUserPool}"
+
+  EnquiryListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/enquiries"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  EnquiryUpdateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/enquiries/update"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  EnquiryListPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/enquiries"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  EnquiryUpdatePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/enquiries/update"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
 Outputs:
   BucketName:
     Description: Private site bucket
@@ -403,3 +625,12 @@ Outputs:
   EnquiryTableName:
     Description: DynamoDB table that stores enquiries
     Value: !Ref EnquiryTable
+  AdminUserPoolId:
+    Description: Cognito user pool for the admin page
+    Value: !Ref AdminUserPool
+  AdminUserPoolClientId:
+    Description: Public app client for the admin page. It has no client secret.
+    Value: !Ref AdminUserPoolClient
+  AdminHostedUiDomain:
+    Description: Host for the Cognito sign-in page
+    Value: !Sub "${AdminUserPoolDomain}.auth.${AWS::Region}.amazoncognito.com"

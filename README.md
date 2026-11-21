@@ -1,8 +1,8 @@
 # Codified
 
-Public site for Codified, a technology and security practice. v0.1.0 is the concept page plus an enquiry form. It runs locally and publishes to AWS with HTTPS on `codified.com.au`.
+Public site for Codified, a technology and security practice. v0.2.0 is the live site, and it takes briefs. It runs locally and publishes to AWS with HTTPS on `codified.com.au`.
 
-The pages are static. A visitor can leave a name, an email address, the kind of work they need, and a short brief. Organisation and phone are optional. The brief is stored in DynamoDB in Sydney. This release does not send email. Example work and articles are linked, and both pages say they are empty.
+The pages are static. A visitor can leave a name, an email address, the kind of work they need, and a short brief. Organisation and phone are optional. The brief is stored in DynamoDB in Sydney. The visitor receives an acknowledgement, and an alert goes to the configured inbox. Example work and articles are linked, and both pages say they are empty.
 
 ## Open in Cursor
 

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en-AU" class="daylight">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Briefs — Codified</title>
+  <link rel="icon" href="/favicon.png" type="image/png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560&amp;family=IBM+Plex+Mono:wght@400&amp;family=Outfit:wght@400;560&amp;display=swap">
+  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+  <header class="mast">
+    <div class="mast-inner">
+      <a class="mark" href="/"><img src="/logo.png" alt="codified.com.au" width="390" height="68"></a>
+      <p class="admin-kicker">Briefs</p>
+    </div>
+  </header>
+  <main class="sheet admin-main">
+    <h1>Briefs</h1>
+    <p class="lede">Names and email addresses left on the website. Add a note, and mark a brief complete when you have replied.</p>
+    <div class="admin-actions">
+      <button id="sign-in" class="btn" type="button" hidden>Sign in</button>
+      <button id="forgot-password" class="btn quiet" type="button" hidden>Forgot password</button>
+      <button id="sign-out" class="btn quiet" type="button" hidden>Sign out</button>
+    </div>
+    <p id="status" role="status"></p>
+    <p id="enquiry-empty" hidden>No briefs yet.</p>
+    <div id="enquiry-table" class="table-wrap" hidden>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Name</th><th>Email</th><th>Organisation</th><th>Work</th><th>Status</th></tr>
+        </thead>
+        <tbody id="enquiry-rows"></tbody>
+      </table>
+    </div>
+  </main>
+  <noscript><p>Sign-in needs JavaScript.</p></noscript>
+  <script src="/js/admin-config.js"></script>
+  <script src="/js/admin.js"></script>
+</body>
+</html>

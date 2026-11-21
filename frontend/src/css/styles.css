@@ -116,8 +116,9 @@ p { margin: 0; }
 }
 .nav { display: flex; align-items: center; gap: 1.4rem; }
 .nav a { text-decoration: none; color: var(--deep-muted); font-size: 0.95rem; }
-.nav a:hover { color: var(--deep-ink); }
+.nav a:hover:not(.btn) { color: var(--deep-ink); }
 .nav .btn { color: var(--signal-ink); }
+.nav .btn:hover { color: var(--signal-ink); filter: none; }
 
 .btn {
   display: inline-flex;

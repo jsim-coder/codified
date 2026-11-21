@@ -1,12 +1,12 @@
 # Architecture
 
-v0.1.0 is a static brochure plus one enquiry endpoint. The browser loads HTML, one stylesheet, one small script, a favicon, and the font stylesheet. An enquiry is the only request posted back to AWS.
+v0.2.0 is a static site plus one enquiry endpoint. The browser loads HTML, stylesheets, a small script, a favicon, and the font stylesheet. An enquiry is the only request a visitor posts. An admin, after signing in, can read and update that list.
 
 Use **static files on CloudFront** for the pages, and **Event Functions on-demand** for the enquiry. Python is the backend language. Lambda Web Functions do not fit: they run Node.js HTTP servers, and this site does not need a server to render HTML. Rendering every page view in Lambda would add a cold start and a charge on traffic that is otherwise a cache hit.
 
 ## Local runtime
 
-`scripts/run-local.ps1` serves `frontend/src` on `127.0.0.1`. The Python process adds the same security headers CloudFront sends in production. `POST /api/enquiries` uses the same validation as the Lambda and appends the enquiry to `.local/enquiries.jsonl` (or `CODIFIED_ENQUIRY_FILE`). It does not create AWS resources and it does not send email.
+`scripts/run-local.ps1` serves `frontend/src` on `127.0.0.1`. The Python process adds the same security headers CloudFront sends in production. `POST /api/enquiries` uses the same validation as the Lambda and appends the enquiry to `.local/enquiries.jsonl` (or `CODIFIED_ENQUIRY_FILE`). On this computer, `GET /api/enquiries` and `POST /api/enquiries/update` use that file without a login. The local server does not create AWS resources and it does not send email.
 
 ## Hosted runtime
 
@@ -16,7 +16,8 @@ Route 53 (existing zone)
         CloudFront  HTTPS, TLS 1.2, security headers
             private S3 bucket          HTML, CSS, favicon, script
             HTTP API  /api/*           Python Lambda in ap-southeast-2
-                                           POST  DynamoDB PutItem
+                                           POST  DynamoDB PutItem, then SES alert
+                                           GET and update  Cognito admin only
 ```
 
 - The bucket blocks public access. CloudFront reads site files with origin access control. Objects under `lambda/` are denied to CloudFront.
