@@ -7,6 +7,9 @@ on:
       - main
     paths:
       - "frontend/**"
+      - "content/**"
+      - "scripts/build-projects.py"
+      - "backend/src/codified/projects.py"
       - "backend/lambda/**"
       - "backend/src/codified/enquiries.py"
       - "infrastructure/site.yaml"

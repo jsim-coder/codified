@@ -33,6 +33,7 @@ Route 53 (existing zone)
 ```text
 codified/
   frontend/src/                 Public pages, stylesheet, and the enquiry script
+  content/projects/             One Markdown brief per project; the deploy builds the pages
   backend/src/codified/         Local server, enquiry validation, header values
   backend/lambda/enquiry/       Lambda entry point, packaged at deploy time
   backend/tests/

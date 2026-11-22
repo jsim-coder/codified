@@ -149,17 +149,25 @@ esac
 mkdir -p "$ROOT/build"
 printf 'window.CODIFIED_ADMIN = { domain: "%s", clientId: "%s" };\n' "$ADMIN_DOMAIN" "$ADMIN_CLIENT" > "$ROOT/build/admin-config.js"
 
+if command -v python3 >/dev/null 2>&1; then
+  PROJECTS_PYTHON="python3"
+else
+  PROJECTS_PYTHON="python"
+fi
+"$PROJECTS_PYTHON" "$ROOT/scripts/build-projects.py"
+
 aws s3 sync "$ROOT/frontend/src" "s3://${BUCKET}" \
   --region "$SITE_REGION" \
   --delete \
   --cache-control "public, max-age=300"
 
-for page in index.html 404.html work.html articles.html admin.html; do
-  aws s3 cp "$ROOT/frontend/src/${page}" "s3://${BUCKET}/${page}" \
+while IFS= read -r page; do
+  rel="${page#"$ROOT/frontend/src/"}"
+  aws s3 cp "$page" "s3://${BUCKET}/${rel}" \
     --region "$SITE_REGION" \
     --cache-control "no-cache" \
     --content-type "text/html; charset=utf-8"
-done
+done < <(find "$ROOT/frontend/src" -name '*.html' -type f)
 
 aws s3 cp "$ROOT/build/admin-config.js" "s3://${BUCKET}/js/admin-config.js" \
   --region "$SITE_REGION" \

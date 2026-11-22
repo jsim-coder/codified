@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 from codified import __version__
 from codified.enquiries import INTERESTS, SUCCESS_MESSAGE
+from codified.projects import build_projects
 from codified.security_headers import CONTENT_SECURITY_POLICY, SECURITY_HEADERS
 from codified.static_site import make_server, site_root
 
@@ -118,14 +119,14 @@ def test_consultancy_preview_is_local_only() -> None:
 def test_landing_page_states_the_practice() -> None:
     html = PAGE.read_text(encoding="utf-8")
     assert "AI's Light Bulb Moment!" in html
-    assert "Host your websites fast" in html
-    assert "Automate workflows to save precious time" in html
-    assert "We build the integration" in html
-    assert "Use AI to transform your applications - fast!" in html
-    assert "We partner with you to build a working model." in html
+    assert "Host your websites - fast!" in html
+    assert "Time saving automation" in html
+    assert "We partner with you to realise your design." in html
+    assert "Adopt AI to transform your applications - fast!" in html
+    assert "We consult with you to build an accelerated software development strategy" in html
     assert "Explore the Possible" in html
     assert "Share your vision" in html
-    assert "Codified - Strategic technology and security – Australia" in html
+    assert "Codified - Strategy, Technology and Security – Australia" in html
     assert ">Projects</a>" in html
     assert 'href="/admin.html">Admin</a>' in html
     assert "quiet site stays inexpensive" not in html
@@ -146,14 +147,75 @@ def test_landing_page_states_the_practice() -> None:
 
 
 def test_forthcoming_pages_do_not_invent_work() -> None:
-    work = (site_root() / "work.html").read_text(encoding="utf-8")
     articles = (site_root() / "articles.html").read_text(encoding="utf-8")
-    assert "Nothing is listed yet" in work
     assert "Nothing is published yet" in articles
-    for page in (work, articles):
-        assert "Case study" not in page
+    assert "Case study" not in articles
+    for banned in BANNED_COPY:
+        assert banned not in articles
+
+
+def test_project_pages_match_the_briefs(tmp_path: Path) -> None:
+    source = REPO / "content" / "projects"
+    built = tmp_path / "site"
+    build_projects(source, built)
+    live_index = (site_root() / "projects.html").read_text(encoding="utf-8")
+    assert live_index == (built / "projects.html").read_text(encoding="utf-8")
+    assert not (site_root() / "work.html").exists()
+    assert 'href="/projects.html">Projects</a>' in PAGE.read_text(encoding="utf-8")
+    for slug, title in (
+        ("mitigate", "Mitigate"),
+        ("atlantis-filtration", "Atlantis Filtration"),
+        ("mystyled", "Mystyled"),
+    ):
+        page = (site_root() / "projects" / f"{slug}.html").read_text(encoding="utf-8")
+        assert page == (built / "projects" / f"{slug}.html").read_text(encoding="utf-8")
+        assert f"<h1>{title}</h1>" in page
+        assert "Screen snaps" in page
+        assert "gmail" not in page.lower()
+        assert "waterrelief" not in page.lower()
         for banned in BANNED_COPY:
             assert banned not in page
+    assert "Check, confirm, and keep the title secured." in live_index
+    assert "A public site for a Sydney water-filtration business" in live_index
+    assert "A customer portal for Styled Electrical." in live_index
+
+
+def test_project_brief_escapes_markup(tmp_path: Path) -> None:
+    source = tmp_path / "briefs"
+    source.mkdir()
+    (source / "01-sample.md").write_text("# <Alert>\n\nA <card>.\n\nMore & detail.\n", encoding="utf-8")
+    site = tmp_path / "site"
+    build_projects(source, site)
+    page = (site / "projects" / "sample.html").read_text(encoding="utf-8")
+    assert "<Alert>" not in page
+    assert "&lt;Alert&gt;" in page
+    assert "&lt;card&gt;" in page
+    assert "More &amp; detail." in page
+
+
+def test_project_snaps_are_copied_from_the_brief_folder(tmp_path: Path) -> None:
+    source = tmp_path / "briefs"
+    shots = source / "sample"
+    shots.mkdir(parents=True)
+    (source / "01-sample.md").write_text("# Sample\n\nA short card.\n", encoding="utf-8")
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+        "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+    )
+    (shots / "01-home.png").write_bytes(png)
+    (shots / "notes.txt").write_text("skip", encoding="utf-8")
+    site = tmp_path / "site"
+    build_projects(source, site)
+    page = (site / "projects" / "sample.html").read_text(encoding="utf-8")
+    assert 'src="/projects/sample/01-home.png"' in page
+    assert 'alt="home"' in page
+    assert (site / "projects" / "sample" / "01-home.png").read_bytes() == png
+    assert not (site / "projects" / "sample" / "notes.txt").exists()
+    (shots / "01-home.png").unlink()
+    build_projects(source, site)
+    again = (site / "projects" / "sample.html").read_text(encoding="utf-8")
+    assert 'class="snap" src=' not in again
+    assert not (site / "projects" / "sample").exists()
 
 
 def test_admin_page_is_private_and_does_not_inject_html() -> None:
@@ -296,7 +358,7 @@ def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path
             body = response.read().decode("utf-8")
             assert response.status == 200
             assert "AI's Light Bulb Moment!" in body
-            assert "Host your websites fast" in body
+            assert "Host your websites - fast!" in body
             for name, value in SECURITY_HEADERS.items():
                 assert response.headers[name] == value
 

@@ -3,7 +3,7 @@
 ## v0.2.0 acceptance
 
 - The concept page states the practice, the two services, and the build / secure / manage approach, without a price, a client, or a borrowed line from another firm's site.
-- Work and articles exist as pages and say they are empty.
+- The projects page lists Mitigate, Atlantis Filtration, and Mystyled from `content/projects`. Articles still say nothing is published yet.
 - A valid brief is stored. An invalid brief is refused without echoing the visitor's details. A filled honeypot is not stored.
 - The local server and the CloudFront policy send the same content security policy.
 - The site template keeps the bucket private, redirects HTTP to HTTPS, and does not add WAF, NAT, or provisioned capacity.
