@@ -1,9 +1,9 @@
 # Delivery
 
-## v0.2.0 acceptance
+## v0.3.0 acceptance
 
 - The concept page states the practice, the two services, and the build / secure / manage approach, without a price, a client, or a borrowed line from another firm's site.
-- The projects page lists Mitigate, Atlantis Filtration, and Mystyled from `content/projects`. Articles still say nothing is published yet.
+- The projects page lists Mitigate, Atlantis Filtration, and Mystyled from `content/projects`. Articles are built from dated notes in `content/articles`, newest first, with one image beside the list and under the date on the article page.
 - A valid brief is stored. An invalid brief is refused without echoing the visitor's details. A filled honeypot is not stored.
 - The local server and the CloudFront policy send the same content security policy.
 - The site template keeps the bucket private, redirects HTTP to HTTPS, and does not add WAF, NAT, or provisioned capacity.
@@ -20,7 +20,7 @@ Manual check: run the local site, submit the form, and confirm `.local/enquiries
 
 ## Next increments
 
-- Real example pages and articles, only after there is something to show.
+- Further project briefs and articles, added as dated or numbered Markdown when there is something to show.
 - WAF and access logs before the site is treated as a production launch.
 
 ## Rollback

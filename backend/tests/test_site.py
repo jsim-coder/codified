@@ -3,12 +3,15 @@ from __future__ import annotations
 import json
 import os
 import threading
+
+import pytest
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from codified import __version__
 from codified.enquiries import INTERESTS, SUCCESS_MESSAGE
+from codified.articles import build_articles
 from codified.projects import build_projects
 from codified.security_headers import CONTENT_SECURITY_POLICY, SECURITY_HEADERS
 from codified.static_site import make_server, site_root
@@ -29,7 +32,7 @@ BANNED_COPY = (
 
 
 def test_version_is_the_ideation_release() -> None:
-    assert __version__ == "0.2.0"
+    assert __version__ == "0.3.0"
 
 
 def test_preview_landing_states_the_customer_paths() -> None:
@@ -148,10 +151,55 @@ def test_landing_page_states_the_practice() -> None:
 
 def test_forthcoming_pages_do_not_invent_work() -> None:
     articles = (site_root() / "articles.html").read_text(encoding="utf-8")
-    assert "Nothing is published yet" in articles
     assert "Case study" not in articles
     for banned in BANNED_COPY:
         assert banned not in articles
+
+
+def test_articles_page_matches_the_notes(tmp_path: Path) -> None:
+    source = REPO / "content" / "articles"
+    built = tmp_path / "site"
+    build_articles(source, built)
+    live = (site_root() / "articles.html").read_text(encoding="utf-8")
+    assert live == (built / "articles.html").read_text(encoding="utf-8")
+
+
+def test_article_notes_are_dated_and_keep_one_image(tmp_path: Path) -> None:
+    source = tmp_path / "notes"
+    source.mkdir()
+    (source / "2026-11-20-older-note.md").write_text(
+        "# Older note\n\nThe earlier standfirst.\n\nA following paragraph.\n",
+        encoding="utf-8",
+    )
+    (source / "2026-11-22-newer-note.md").write_text(
+        "# Newer <note>\n\nA later standfirst & more.\n",
+        encoding="utf-8",
+    )
+    figure = source / "newer-note"
+    figure.mkdir()
+    png = bytes.fromhex(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+        "0000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+    )
+    (figure / "desk.png").write_bytes(png)
+    (figure / "notes.txt").write_text("skip", encoding="utf-8")
+    site = tmp_path / "site"
+    build_articles(source, site)
+    index = (site / "articles.html").read_text(encoding="utf-8")
+    assert index.index("desk.png") < index.index("Newer")
+    assert index.index("Newer") < index.index("Older note")
+    assert "22 November 2026" in index
+    assert 'src="/articles/newer-note/desk.png"' in index
+    page = (site / "articles" / "newer-note.html").read_text(encoding="utf-8")
+    assert "<h1>Newer &lt;note&gt;</h1>" in page
+    assert page.index('class="article-figure"') < page.index('class="standfirst"')
+    assert "A later standfirst &amp; more." in page
+    assert 'class="article-figure" src="/articles/newer-note/desk.png"' in page
+    assert (site / "articles" / "newer-note" / "desk.png").read_bytes() == png
+    assert not (site / "articles" / "newer-note" / "notes.txt").exists()
+    (figure / "second.png").write_bytes(png)
+    with pytest.raises(ValueError):
+        build_articles(source, site)
 
 
 def test_project_pages_match_the_briefs(tmp_path: Path) -> None:

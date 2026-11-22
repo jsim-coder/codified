@@ -1,6 +1,6 @@
 # Architecture
 
-v0.2.0 is a static site plus one enquiry endpoint. The browser loads HTML, stylesheets, a small script, a favicon, and the font stylesheet. An enquiry is the only request a visitor posts. An admin, after signing in, can read and update that list.
+v0.3.0 is a static site plus one enquiry endpoint. The browser loads HTML, stylesheets, a small script, a favicon, and the font stylesheet. An enquiry is the only request a visitor posts. An admin, after signing in, can read and update that list.
 
 Use **static files on CloudFront** for the pages, and **Event Functions on-demand** for the enquiry. Python is the backend language. Lambda Web Functions do not fit: they run Node.js HTTP servers, and this site does not need a server to render HTML. Rendering every page view in Lambda would add a cold start and a charge on traffic that is otherwise a cache hit.
 
@@ -34,6 +34,7 @@ Route 53 (existing zone)
 codified/
   frontend/src/                 Public pages, stylesheet, and the enquiry script
   content/projects/             One Markdown brief per project; the deploy builds the pages
+  content/articles/             One dated Markdown note per article; the deploy builds the pages
   backend/src/codified/         Local server, enquiry validation, header values
   backend/lambda/enquiry/       Lambda entry point, packaged at deploy time
   backend/tests/

@@ -1,8 +1,8 @@
 # Codified
 
-Public site for Codified, a technology and security practice. v0.2.0 is the live site, and it takes briefs. It runs locally and publishes to AWS with HTTPS on `codified.com.au`.
+Public site for Codified, a technology and security practice. v0.3.0 is the live site, and it takes briefs. It runs locally and publishes to AWS with HTTPS on `codified.com.au`.
 
-The pages are static. A visitor can leave a name, an email address, the kind of work they need, and a short brief. Organisation and phone are optional. The brief is stored in DynamoDB in Sydney. The visitor receives an acknowledgement, and an alert goes to the configured inbox. Project briefs for Mitigate, Atlantis Filtration, and Mystyled are linked from the projects page. Articles still say they are empty.
+The pages are static. A visitor can leave a name, an email address, the kind of work they need, and a short brief. Organisation and phone are optional. The brief is stored in DynamoDB in Sydney. The visitor receives an acknowledgement, and an alert goes to the configured inbox. Project briefs for Mitigate, Atlantis Filtration, and Mystyled are linked from the projects page. Articles are dated notes in `content/articles`.
 
 ## Open in Cursor
 

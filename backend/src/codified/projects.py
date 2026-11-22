@@ -187,7 +187,7 @@ def _project_page(project: Project, snaps: list[str]) -> str:
     )
 
 
-def _page(title: str, description: str, canonical: str, main: str) -> str:
+def _page(title: str, description: str, canonical: str, main: str, main_class: str = "project-page") -> str:
     return f"""<!DOCTYPE html>
 <html lang="en-AU">
 <head>
@@ -212,7 +212,7 @@ def _page(title: str, description: str, canonical: str, main: str) -> str:
       </nav>
     </div>
   </header>
-  <main class="sheet plain project-page">
+  <main class="sheet plain {main_class}">
 {main}
   </main>
   <footer class="footer">

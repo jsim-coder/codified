@@ -155,6 +155,7 @@ else
   PROJECTS_PYTHON="python"
 fi
 "$PROJECTS_PYTHON" "$ROOT/scripts/build-projects.py"
+"$PROJECTS_PYTHON" "$ROOT/scripts/build-articles.py"
 
 aws s3 sync "$ROOT/frontend/src" "s3://${BUCKET}" \
   --region "$SITE_REGION" \
