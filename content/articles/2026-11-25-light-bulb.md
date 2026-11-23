@@ -1,13 +1,31 @@
 # AI's Light Bulb Moment
+Remember when switching to LED light bulbs became a no-brainer? The Software Light Bulb Moment has arrived!
 
-Remember when it made sense to change your light bulbs to LEDs?  The alignment of AI agent software development leaps and Serverless Cloud offering has just created a new Light Bulb moment. AI has just dramatically development costs and serverless cloud provides a similar magnitude of ongoing run costs. 
+With LEDs, you paid more upfront to slash ongoing running costs. Today, two shifts have collided to collapse both:
+1. Agentic AI development has collapsed the time and cost to build production-grade code.
+2. Serverless cloud has matured to handle most workloads—slashing ongoing infrastructure costs to near zero.
 
-The alignment of AI agent software development leaps and Serverless Cloud offering has just created a new Light Bulb moment.
-AI has just dramatically development costs and serverless cloud provides a similar magnitude of ongoing run costs.
-Two months ago, I set about a project to explore this.  Four Enterprise sophisticated applications later and results and in and truly mindblowing.
-With three accounts, Github, AWS and Cursor (my agent enable software development environment of choice) and two months effort I build and hosted an API integrated fraud detection app, Integrated Trade Booking App, Plumbing business leads app and my own site.  All built with security in mind, all serverless, all scalable and costing a few dollars a month to run.
-So what did I discover?
-One senior software developer with the right AI tools can achieve what teams of developers once took months (even years) to achieve.  Imagine what a team of developers could do?   
-Its hard to understate the productivity gains until you experience it first hand.  And take it from me – it is staggering.
-So what?  For web creators, ideas can be created and hosted in hours.  For Small Business, integrating their systems with accounting and booking software is now in reach. And for Enterprise, legacy transformation could be their light bulb moment.
+Two months ago, I decided to stress-test this shift firsthand.
 
+Armed with just three tools—GitHub, AWS, and Cursor—I architected, secured, and deployed four full-featured, production-grade applications in eight weeks:
+- An API-integrated fraud detection platform
+- An integrated trade booking application
+- A plumbing business lead-generation platform
+- My own consultancy site (codified.com.au)
+
+Every single one runs on a security-first serverless architecture, scales automatically, and costs a few dollars a month to operate.
+
+Here is the reality check for engineering leaders: One senior architect with agentic tooling can now ship what used to take a full squad months—or even years. You can’t truly grasp the productivity leap until you build with it yourself.
+
+## What This Unlocks Right Now
+
+* **Creators:** Concept to live, secure product in hours.
+* **Small Business:** Custom integrations and automation are finally within reach.
+* **Enterprise:** Legacy modernisation is no longer a multi-year, high-risk slog.
+
+## The Strategic Takeaway for Leaders
+
+* **The Force-Multiplier Effect:** One senior architect shipping at squad velocity changes the unit economics of technical debt overnight.
+* **The Real Bottleneck Isn't Tech—It's Governance:** The race is no longer about writing code faster. It’s about designing guardrails and security patterns that let teams move at agentic speed without multiplying organisational risk.
+
+I would love to hear your experience with this as well.

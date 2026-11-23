@@ -2,8 +2,10 @@
 
 Add a file under content/articles. The name starts with the date, for
 example 2026-11-22-a-short-note.md. The first line is the title. The next
-paragraph is the standfirst. The rest is the note. One image, if you have
-one, goes in a folder of the same name as the page:
+paragraph is the standfirst, kept as plain text. The rest of the note may
+use **bold**, a line starting with "* " or "- " for a bullet, and a line
+starting with "1. " for a numbered item. "## " and "### " start headings.
+One image, if you have one, goes in a folder of the same name as the page:
 content/articles/a-short-note/figure.png.
 """
 
@@ -15,6 +17,7 @@ from html import escape
 from pathlib import Path
 
 from codified.projects import SNAP_SUFFIXES, _page
+from codified.prose import opening_paragraph, render_body
 
 SITE = "https://codified.com.au"
 
@@ -45,15 +48,15 @@ def _load_article(path: Path) -> Article:
     title = lines[0][2:].strip()
     if not title:
         raise ValueError(f"{path.name} needs a title.")
-    paragraphs = _paragraphs(lines[1:])
-    if not paragraphs:
+    standfirst, rest = opening_paragraph(lines[1:])
+    if not standfirst:
         raise ValueError(f"{path.name} needs a standfirst.")
     return Article(
         slug=slug,
         title=title,
         published=published,
-        standfirst=paragraphs[0],
-        body="\n\n".join(paragraphs[1:]),
+        standfirst=standfirst,
+        body=render_body(rest),
         image=_one_image(path.parent / slug, path.name),
     )
 
@@ -81,21 +84,6 @@ def _one_image(folder: Path, label: str) -> Path | None:
     if len(images) > 1:
         raise ValueError(f"{label} has more than one image. Keep a single figure.")
     return images[0] if images else None
-
-
-def _paragraphs(lines: list[str]) -> list[str]:
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for line in lines:
-        if line.strip():
-            current.append(line.strip())
-            continue
-        if current:
-            paragraphs.append(" ".join(current))
-            current = []
-    if current:
-        paragraphs.append(" ".join(current))
-    return paragraphs
 
 
 def build_articles(source: Path, site_root: Path) -> None:
@@ -197,22 +185,14 @@ def _article_page(article: Article, image_name: str | None) -> str:
         figure = (
             "\n    <img class=\"article-figure\" src=\"/articles/{slug}/{name}\" alt=\"\">"
         ).format(slug=escape(article.slug), name=escape(image_name))
-    rest = "\n".join(f"    <p>{escape(part)}</p>" for part in article.body.split("\n\n") if part)
-    if rest:
-        rest = "\n" + rest
+    body = f"\n    <div class=\"article-body\">\n{article.body}\n    </div>" if article.body else ""
     main = (
         "    <p class=\"index\">Article</p>\n"
-        "    <h1>{title}</h1>\n"
-        "    <time class=\"article-date\" datetime=\"{iso}\">{shown}</time>{figure}\n"
-        "    <p class=\"standfirst\">{standfirst}</p>{rest}\n"
+        f"    <h1>{escape(article.title)}</h1>\n"
+        f"    <time class=\"article-date\" datetime=\"{article.published.isoformat()}\">"
+        f"{escape(_shown_date(article.published))}</time>{figure}\n"
+        f"    <p class=\"standfirst\">{escape(article.standfirst)}</p>{body}\n"
         "    <a class=\"btn\" href=\"/articles.html\">All articles</a>"
-    ).format(
-        iso=article.published.isoformat(),
-        shown=escape(_shown_date(article.published)),
-        title=escape(article.title),
-        standfirst=escape(article.standfirst),
-        figure=figure,
-        rest=rest,
     )
     return _page(
         title=f"{article.title} — Codified",

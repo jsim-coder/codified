@@ -156,6 +156,35 @@ def test_forthcoming_pages_do_not_invent_work() -> None:
         assert banned not in articles
 
 
+def test_article_body_renders_bold_and_lists(tmp_path: Path) -> None:
+    source = tmp_path / "notes"
+    source.mkdir()
+    (source / "2026-11-22-marked.md").write_text(
+        "# Marked note\n\n"
+        "Standfirst with **stars** left as typed.\n\n"
+        "A **bold** claim and a <tag>.\n\n"
+        "* First **item**\n"
+        "* Second <item>\n\n"
+        "1. One\n"
+        "2. Two\n\n"
+        "## A heading\n\n"
+        "<script>alert(1)</script>\n",
+        encoding="utf-8",
+    )
+    site = tmp_path / "site"
+    build_articles(source, site)
+    page = (site / "articles" / "marked.html").read_text(encoding="utf-8")
+    index = (site / "articles.html").read_text(encoding="utf-8")
+    assert "Standfirst with **stars** left as typed." in page
+    assert "<strong>" not in index
+    assert "<p>A <strong>bold</strong> claim and a &lt;tag&gt;.</p>" in page
+    assert "<ul>\n        <li>First <strong>item</strong></li>\n        <li>Second &lt;item&gt;</li>\n      </ul>" in page
+    assert "<ol>\n        <li>One</li>\n        <li>Two</li>\n      </ol>" in page
+    assert "<h2>A heading</h2>" in page
+    assert "<script>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+
+
 def test_articles_page_matches_the_notes(tmp_path: Path) -> None:
     source = REPO / "content" / "articles"
     built = tmp_path / "site"
@@ -226,6 +255,36 @@ def test_project_pages_match_the_briefs(tmp_path: Path) -> None:
     assert "Check, confirm, and keep the title secured." in live_index
     assert "A public site for a Sydney water-filtration business" in live_index
     assert "A customer portal for Styled Electrical." in live_index
+
+
+def test_project_body_renders_bold_and_lists(tmp_path: Path) -> None:
+    source = tmp_path / "briefs"
+    source.mkdir()
+    (source / "01-sample.md").write_text(
+        "# Sample\n\n"
+        "Card with **stars** left as typed.\n\n"
+        "A **bold** claim and a <tag>.\n\n"
+        "* First **item**\n"
+        "* Second <item>\n\n"
+        "1. One\n"
+        "2. Two\n\n"
+        "## A heading\n\n"
+        "<script>alert(1)</script>\n",
+        encoding="utf-8",
+    )
+    site = tmp_path / "site"
+    build_projects(source, site)
+    page = (site / "projects" / "sample.html").read_text(encoding="utf-8")
+    index = (site / "projects.html").read_text(encoding="utf-8")
+    assert "Card with **stars** left as typed." in page
+    assert "Card with **stars** left as typed." in index
+    assert "<strong>" not in index
+    assert "<p>A <strong>bold</strong> claim and a &lt;tag&gt;.</p>" in page
+    assert "<ul>\n        <li>First <strong>item</strong></li>\n        <li>Second &lt;item&gt;</li>\n      </ul>" in page
+    assert "<ol>\n        <li>One</li>\n        <li>Two</li>\n      </ol>" in page
+    assert "<h2>A heading</h2>" in page
+    assert "<script>" not in page
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
 
 
 def test_project_brief_escapes_markup(tmp_path: Path) -> None:

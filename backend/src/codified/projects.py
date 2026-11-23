@@ -2,9 +2,11 @@
 
 Add a file under content/projects. The name starts with a number so the
 cards stay in order, for example 04-harbour.md. The first line is the
-title. The next paragraph is the card. The rest is the page. Screen snaps
-are image files in a folder with the same name as the page, for example
-content/projects/harbour/01-home.png.
+title. The next paragraph is the card, kept as plain text. The rest of the
+page may use **bold**, a line starting with "* " or "- " for a bullet, and a
+line starting with "1. " for a numbered item. "## " and "### " start headings.
+Screen snaps are image files in a folder with the same name as the page, for
+example content/projects/harbour/01-home.png.
 """
 
 from __future__ import annotations
@@ -12,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 from pathlib import Path
+
+from codified.prose import opening_paragraph, render_body
 
 SITE = "https://codified.com.au"
 SNAP_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -39,30 +43,15 @@ def _load_project(path: Path) -> Project:
     title = lines[0][2:].strip()
     if not title:
         raise ValueError(f"{path.name} needs a title.")
-    paragraphs = _paragraphs(lines[1:])
-    if not paragraphs:
+    summary, rest = opening_paragraph(lines[1:])
+    if not summary:
         raise ValueError(f"{path.name} needs a card summary.")
     slug = path.stem
     if len(slug) > 3 and slug[2] == "-" and slug[:2].isdigit():
         slug = slug[3:]
     if not slug.replace("-", "").isalnum():
         raise ValueError(f"{path.name} needs a plain file name.")
-    return Project(slug=slug, title=title, summary=paragraphs[0], body="\n\n".join(paragraphs))
-
-
-def _paragraphs(lines: list[str]) -> list[str]:
-    paragraphs: list[str] = []
-    current: list[str] = []
-    for line in lines:
-        if line.strip():
-            current.append(line.strip())
-            continue
-        if current:
-            paragraphs.append(" ".join(current))
-            current = []
-    if current:
-        paragraphs.append(" ".join(current))
-    return paragraphs
+    return Project(slug=slug, title=title, summary=summary, body=render_body(rest))
 
 
 def build_projects(source: Path, site_root: Path) -> None:
@@ -171,11 +160,11 @@ def _snaps(slug: str, names: list[str]) -> str:
 
 
 def _project_page(project: Project, snaps: list[str]) -> str:
-    paragraphs = "\n".join(f"    <p>{escape(part)}</p>" for part in project.body.split("\n\n"))
+    body = f"\n    <div class=\"project-body\">\n{project.body}\n    </div>" if project.body else ""
     main = (
         f"    <p class=\"index\">Project</p>\n"
         f"    <h1>{escape(project.title)}</h1>\n"
-        f"{paragraphs}\n"
+        f"    <p>{escape(project.summary)}</p>{body}\n"
         f"{_snaps(project.slug, snaps)}\n"
         "    <a class=\"btn\" href=\"/projects.html\">All projects</a>"
     )
