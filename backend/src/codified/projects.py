@@ -5,6 +5,7 @@ cards stay in order, for example 04-harbour.md. The first line is the
 title. The next paragraph is the card, kept as plain text. The rest of the
 page may use **bold**, a line starting with "* " or "- " for a bullet, and a
 line starting with "1. " for a numbered item. "## " and "### " start headings.
+A pipe table with a dashed separator row becomes a table.
 Screen snaps are image files in a folder with the same name as the page, for
 example content/projects/harbour/01-home.png.
 """
@@ -85,8 +86,8 @@ def _index_page(projects: list[Project]) -> str:
     )
     main = (
         "    <p class=\"index\">Projects</p>\n"
-        "    <h1>Work we have shipped.</h1>\n"
-        "    <p>Each card opens a short brief. The frames on the brief are ready for screen snaps.</p>\n"
+        "    <h1>Here are some of the projects delivered by Codified.</h1>\n"
+        "    <p>Each card provides a short brief of the project.</p>\n"
         "    <div class=\"project-cards\">\n"
         f"{cards}\n"
         "    </div>"

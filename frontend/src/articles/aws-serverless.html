@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Why Modern Engineering Teams Choose AWS Serverless — Codified</title>
-  <meta name="description" content="Building software traditionally meant spending as much time managing servers as writing product features. Provisioning virtual machines, patching operating systems, configuring load balancers, and guessing peak capacity all create operational drag before a single line of business logic reaches users.">
+  <meta name="description" content="Building software traditionally meant spending as much time managing servers as writing product features. But not any more!">
   <link rel="canonical" href="https://codified.com.au/articles/aws-serverless.html">
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560&amp;family=Outfit:wght@400;600&amp;display=swap">
@@ -27,36 +27,61 @@
     <h1>Why Modern Engineering Teams Choose AWS Serverless</h1>
     <time class="article-date" datetime="2026-11-22">22 November 2026</time>
     <img class="article-figure" src="/articles/aws-serverless/aws-serverless.webp" alt="">
-    <p class="standfirst">Building software traditionally meant spending as much time managing servers as writing product features. Provisioning virtual machines, patching operating systems, configuring load balancers, and guessing peak capacity all create operational drag before a single line of business logic reaches users.</p>
+    <p class="standfirst">Building software traditionally meant spending as much time managing servers as writing product features. But not any more!</p>
     <div class="article-body">
       <p>AWS Serverless flips that model. Rather than managing underlying infrastructure, teams assemble applications from fully managed, event-driven services—such as <strong>AWS Lambda</strong>, <strong>Amazon API Gateway</strong>, <strong>Amazon DynamoDB</strong>, <strong>Amazon S3</strong>, and <strong>Amazon EventBridge</strong>—that execute on demand and scale automatically.</p>
-      <h2>1. Zero Infrastructure Management</h2>
-      <p>With serverless, AWS handles the operating system, runtime patching, capacity provisioning, and underlying hardware availability. Developers focus strictly on application code, data models, and security permissions. Eliminating routine server maintenance frees engineering teams from undifferentiated heavy lifting and shrinks the operational surface area that needs to be monitored and hardened.</p>
-      <h2>2. True Pay-for-Value Economics</h2>
-      <p>Traditional cloud servers bill by the hour whether they are handling thousands of requests or sitting completely idle at 3:00 AM. AWS Serverless uses a granular, consumption-based billing model:</p>
-      <ul>
-        <li><strong>AWS Lambda</strong> charges per request and per millisecond of compute execution.</li>
-        <li><strong>Amazon DynamoDB</strong> on-demand mode bills strictly for the read and write operations your application performs.</li>
-        <li><strong>Zero idle cost:</strong> When traffic drops to zero, compute spend drops to zero. For bursty, unpredictable, or early-stage workloads, organizations routinely cut infrastructure spend significantly compared to always-on EC2 fleets.</li>
-      </ul>
-      <h2>3. Instant, Elastic Scaling from Zero to Peak</h2>
-      <p>Traffic rarely arrives in a neat, predictable line. A product launch, marketing campaign, or webhook burst can trigger a sudden 50x spike in requests. Serverless services scale horizontally and automatically in response to incoming events, provisioning concurrent execution environments in milliseconds without manual intervention or pre-warmed auto-scaling groups. When the surge passes, resources scale back down automatically.</p>
-      <h2>4. Faster Time to Market</h2>
-      <p>Because authentication (<strong>Amazon Cognito</strong>), routing (<strong>API Gateway</strong>), storage (<strong>S3</strong> and <strong>DynamoDB</strong>), and asynchronous workflows (<strong>EventBridge</strong> and <strong>Step Functions</strong>) work together through native event integrations, teams spend far less time writing boilerplate plumbing. A single developer or small team can take a production-grade API or event-driven pipeline from concept to live deployment in days rather than months.</p>
-      <h2>5. Built-In High Availability and Resilience</h2>
-      <p>Deploying a resilient traditional application requires spanning multiple Availability Zones (AZs), configuring health checks, and managing failover routing. Core AWS serverless services are fault-tolerant and distributed across multiple AZs out of the box. Coupled with asynchronous queues (<strong>Amazon SQS</strong>) and dead-letter queues, serverless architectures isolate failures gracefully—if one downstream service slows down, events are safely buffered and retried without taking down the entire application.</p>
-      <h2>6. Granular Security Boundaries</h2>
-      <p>Serverless encourages the principle of least privilege by design. Instead of granting a monolithic server broad network and database access, each individual Lambda function runs with its own dedicated IAM execution role scoped strictly to the exact DynamoDB table, S3 bucket, or secret it needs. Combined with zero persistent OS instances to compromise via SSH or unpatched kernel vulnerabilities, serverless dramatically reduces an application&#x27;s attack surface.</p>
-      <hr>
-      <h3>When Is AWS Serverless the Best Fit?</h3>
-      <p>While sustained, ultra-high-throughput workloads with flat traffic curves can sometimes be cheaper on dedicated containers (like AWS Fargate or ECS), AWS Serverless excels for:</p>
-      <ul>
-        <li><strong>REST and GraphQL APIs</strong> with variable traffic patterns</li>
-        <li><strong>Event-driven data processing</strong> (such as file uploads to S3, webhook ingestion, and real-time log analysis)</li>
-        <li><strong>Scheduled automation and ETL pipelines</strong></li>
-        <li><strong>SaaS MVPs and microservices</strong> where speed of iteration and low baseline cost are top priorities</li>
-      </ul>
-      <p>For teams looking to build resilient, cost-efficient cloud software without becoming full-time infrastructure operators, AWS Serverless offers the shortest path from idea to production.</p>
+      <p># What Is AWS Serverless? (And Why Traditional IT Is Getting Replaced)</p>
+      <p>Imagine you want to throw a birthday party.</p>
+      <p>The <strong>old way</strong> (Traditional IT) is like buying an entire restaurant, hiring full-time chefs, and paying the electricity bill 24 hours a day, 7 days a week—even just to serve meals.</p>
+      <p>The <strong>new way</strong> (AWS Serverless) is like ordering pizza only when your friends show up at the door. If 100 friends arrive, 100 pizzas ordered. If no one arrives, you pay <strong>$0</strong>. And no dish washing is required in either scenario!</p>
+      <p>*(Note: &quot;Serverless&quot; doesn&#x27;t mean there are no physical computers—Amazon still runs the giant data centres behind the scenes. It just means <strong>you</strong> never have to set up, patch, or babysit a single server.)*</p>
+      <h2>How AWS Serverless Replaces Old-School IT</h2>
+      <p>Here is how the main AWS Serverless building blocks swap out traditional, always-on IT gear:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Traditional IT (Old Way)</th>
+              <th>AWS Serverless (New Way)</th>
+              <th>What It Actually Does (Simple Version)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Always-on Web &amp; App Servers</strong> (e.g., EC2, physical racks)</td>
+              <td><strong>AWS Lambda</strong></td>
+              <td>Runs tiny chunks of your code *only* for the split-second someone clicks a button, then turns right back off.</td>
+            </tr>
+            <tr>
+              <td><strong>Hard Drives &amp; File Servers</strong></td>
+              <td><strong>Amazon S3</strong></td>
+              <td>A bottomless digital storage locker for your website pages, photos, and videos that never runs out of space.</td>
+            </tr>
+            <tr>
+              <td><strong>Traditional Database Servers</strong> (MySQL / SQL Server boxes)</td>
+              <td><strong>Amazon DynamoDB</strong></td>
+              <td>A super-fast digital filing cabinet that grows automatically when millions of users sign up and shrinks when they leave.</td>
+            </tr>
+            <tr>
+              <td><strong>Front-Door Routers &amp; Load Balancers</strong></td>
+              <td><strong>Amazon API Gateway &amp; CloudFront</strong></td>
+              <td>The friendly receptionist and global delivery network that greets users safely and hands them your app at lightning speed.</td>
+            </tr>
+            <tr>
+              <td><strong>Custom Login &amp; Password Servers</strong></td>
+              <td><strong>Amazon Cognito</strong></td>
+              <td>A built-in security guard that handles sign-ups, logins, and passwords so you don&#x27;t have to build them from scratch.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <h2>Why This Is Such a Big Deal</h2>
+      <ol>
+        <li><strong>You only pay for exact usage:</strong> Instead of paying hundreds of dollars a month for an empty server waiting around &quot;just in case,&quot; a small app or business website often costs <strong>just a few dollars a month</strong> to run.</li>
+        <li><strong>Automatic superpowers during traffic spikes:</strong> If your app suddenly goes viral and 50,000 people visit at once, AWS automatically spins up thousands of copies of your code in milliseconds—and scales back down to zero when they leave.</li>
+        <li><strong>Less maintenance, stronger security:</strong> Because Amazon manages the underlying operating systems and hardware patches, builders spend their time creating features instead of fixing broken servers at 2 AM.</li>
+      </ol>
+      <p>For teams looking to build resilient, cost-efficient cloud software without becoming full-time infrastructure operators, AWS Serverless offers the shortest and lowest cost path from idea to production.</p>
     </div>
     <a class="btn" href="/articles.html">All articles</a>
   </main>

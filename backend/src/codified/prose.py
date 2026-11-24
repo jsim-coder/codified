@@ -2,8 +2,8 @@
 
 The opening paragraph stays plain text. After that, **bold** becomes strong
 text, a line starting with "* " or "- " becomes a bullet, and a line starting
-with "1. " becomes a numbered item. "## " and "### " start headings. Raw HTML
-is escaped.
+with "1. " becomes a numbered item. "## " and "### " start headings. A block
+of pipe rows with a dashed separator becomes a table. Raw HTML is escaped.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ _HEADING = re.compile(r"^(#{2,3})\s+(\S.*)$")
 _BULLET = re.compile(r"^[*+-]\s+")
 _NUMBER = re.compile(r"^\d+\.\s+")
 _BOLD = re.compile(r"\*\*(.+?)\*\*")
+_DELIMITER_CELL = re.compile(r"^:?-+:?$")
 
 
 def opening_paragraph(lines: list[str]) -> tuple[str, list[str]]:
@@ -54,8 +55,12 @@ def render_body(lines: list[str]) -> str:
             items, index = _list_items(lines, index, _NUMBER)
             blocks.append(f"      <ol>\n{items}\n      </ol>")
             continue
+        if _starts_table(lines, index):
+            table, index = _render_table(lines, index)
+            blocks.append(table)
+            continue
         paragraph: list[str] = []
-        while index < len(lines) and lines[index].strip() and not _structural(lines[index]):
+        while index < len(lines) and lines[index].strip() and not _structural(lines[index]) and not _starts_table(lines, index):
             paragraph.append(lines[index].strip())
             index += 1
         blocks.append(f"      <p>{_inline(' '.join(paragraph))}</p>")
@@ -75,6 +80,91 @@ def _structural(line: str) -> bool:
         or _NUMBER.match(stripped)
         or stripped == "---"
     )
+
+
+def _split_row(line: str) -> list[str] | None:
+    stripped = line.strip()
+    if "|" not in stripped:
+        return None
+    if stripped.startswith("|"):
+        stripped = stripped[1:]
+    if stripped.endswith("|") and not stripped.endswith("\\|"):
+        stripped = stripped[:-1]
+    cells = [cell.strip().replace("\x00", "|") for cell in stripped.replace("\\|", "\x00").split("|")]
+    return cells
+
+
+def _alignments(line: str, columns: int) -> list[str] | None:
+    cells = _split_row(line)
+    if cells is None or len(cells) != columns:
+        return None
+    alignments: list[str] = []
+    for cell in cells:
+        compact = cell.replace(" ", "")
+        if not _DELIMITER_CELL.match(compact):
+            return None
+        if compact.startswith(":") and compact.endswith(":"):
+            alignments.append("center")
+        elif compact.endswith(":"):
+            alignments.append("right")
+        else:
+            alignments.append("")
+    return alignments
+
+
+def _starts_table(lines: list[str], index: int) -> bool:
+    if index + 1 >= len(lines):
+        return False
+    header = _split_row(lines[index])
+    if header is None or len(header) < 2:
+        return False
+    return _alignments(lines[index + 1], len(header)) is not None
+
+
+def _cell(tag: str, text: str, align: str) -> str:
+    kind = f' class="{align}"' if align else ""
+    return f"<{tag}{kind}>{_inline(text)}</{tag}>"
+
+
+def _render_table(lines: list[str], index: int) -> tuple[str, int]:
+    header = _split_row(lines[index]) or []
+    alignments = _alignments(lines[index + 1], len(header)) or []
+    index += 2
+    body: list[list[str]] = []
+    while index < len(lines) and lines[index].strip() and not _structural(lines[index]):
+        cells = _split_row(lines[index])
+        if cells is None:
+            break
+        body.append(cells)
+        index += 1
+    head = "\n".join(
+        f"              {_cell('th', text, alignments[cell] if cell < len(alignments) else '')}"
+        for cell, text in enumerate(header)
+    )
+    rows = []
+    for cells in body:
+        padded = cells + [""] * max(0, len(header) - len(cells))
+        row = "\n".join(
+            f"              {_cell('td', text, alignments[cell] if cell < len(alignments) else '')}"
+            for cell, text in enumerate(padded[: max(len(header), len(cells))])
+        )
+        rows.append(f"            <tr>\n{row}\n            </tr>")
+    body_html = ""
+    if rows:
+        body_html = "          <tbody>\n" + "\n".join(rows) + "\n          </tbody>\n"
+    table = (
+        "      <div class=\"table-wrap\">\n"
+        "        <table>\n"
+        "          <thead>\n"
+        "            <tr>\n"
+        f"{head}\n"
+        "            </tr>\n"
+        "          </thead>\n"
+        f"{body_html}"
+        "        </table>\n"
+        "      </div>"
+    )
+    return table, index
 
 
 def _list_items(lines: list[str], index: int, pattern: re.Pattern[str]) -> tuple[str, int]:

@@ -5,6 +5,7 @@ example 2026-11-22-a-short-note.md. The first line is the title. The next
 paragraph is the standfirst, kept as plain text. The rest of the note may
 use **bold**, a line starting with "* " or "- " for a bullet, and a line
 starting with "1. " for a numbered item. "## " and "### " start headings.
+A pipe table with a dashed separator row becomes a table.
 One image, if you have one, goes in a folder of the same name as the page:
 content/articles/a-short-note/figure.png.
 """

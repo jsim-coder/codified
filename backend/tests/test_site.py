@@ -128,6 +128,11 @@ def test_landing_page_states_the_practice() -> None:
     assert "Adopt AI to transform your applications - fast!" in html
     assert "We consult with you to build an accelerated software development strategy" in html
     assert "Explore the Possible" in html
+    header = html.split("<nav class=\"nav\"", 1)[1].split("</nav>", 1)[0]
+    assert header.index(">Creators</a>") < header.index(">Small Business</a>")
+    assert header.index(">Small Business</a>") < header.index(">Enterprise</a>")
+    assert header.index(">Enterprise</a>") < header.index(">Projects</a>")
+    assert header.index(">Projects</a>") < header.index(">Articles</a>")
     assert "Share your vision" in html
     assert "Codified - Strategy, Technology and Security – Australia" in html
     assert ">Projects</a>" in html
@@ -168,6 +173,11 @@ def test_article_body_renders_bold_and_lists(tmp_path: Path) -> None:
         "1. One\n"
         "2. Two\n\n"
         "## A heading\n\n"
+        "Use a | b in prose.\n\n"
+        "| Tool | Cost |\n"
+        "| --- | ---: |\n"
+        "| **Lambda** | a few dollars |\n"
+        "| <script> | 0 |\n\n"
         "<script>alert(1)</script>\n",
         encoding="utf-8",
     )
@@ -181,6 +191,12 @@ def test_article_body_renders_bold_and_lists(tmp_path: Path) -> None:
     assert "<ul>\n        <li>First <strong>item</strong></li>\n        <li>Second &lt;item&gt;</li>\n      </ul>" in page
     assert "<ol>\n        <li>One</li>\n        <li>Two</li>\n      </ol>" in page
     assert "<h2>A heading</h2>" in page
+    assert "<p>Use a | b in prose.</p>" in page
+    assert "<th>Tool</th>" in page
+    assert '<th class="right">Cost</th>' in page
+    assert "<td><strong>Lambda</strong></td>" in page
+    assert '<td class="right">a few dollars</td>' in page
+    assert "<td>&lt;script&gt;</td>" in page
     assert "<script>" not in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
 
@@ -252,7 +268,7 @@ def test_project_pages_match_the_briefs(tmp_path: Path) -> None:
         assert "waterrelief" not in page.lower()
         for banned in BANNED_COPY:
             assert banned not in page
-    assert "Check, confirm, and keep the title secured." in live_index
+    assert "detect changes in Land Titles dealings and caveats" in live_index
     assert "A public site for a Sydney water-filtration business" in live_index
     assert "A customer portal for Styled Electrical." in live_index
 
@@ -269,6 +285,10 @@ def test_project_body_renders_bold_and_lists(tmp_path: Path) -> None:
         "1. One\n"
         "2. Two\n\n"
         "## A heading\n\n"
+        "| Tool | Cost |\n"
+        "| --- | ---: |\n"
+        "| **Lambda** | a few dollars |\n"
+        "| <script> | 0 |\n\n"
         "<script>alert(1)</script>\n",
         encoding="utf-8",
     )
@@ -283,6 +303,10 @@ def test_project_body_renders_bold_and_lists(tmp_path: Path) -> None:
     assert "<ul>\n        <li>First <strong>item</strong></li>\n        <li>Second &lt;item&gt;</li>\n      </ul>" in page
     assert "<ol>\n        <li>One</li>\n        <li>Two</li>\n      </ol>" in page
     assert "<h2>A heading</h2>" in page
+    assert "<th>Tool</th>" in page
+    assert '<th class="right">Cost</th>' in page
+    assert "<td><strong>Lambda</strong></td>" in page
+    assert "<td>&lt;script&gt;</td>" in page
     assert "<script>" not in page
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
 
