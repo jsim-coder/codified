@@ -6,4 +6,4 @@ A lender signs in, orders a title search, and at the same time can set up monito
 
 For each client or company the central page is a dashboard showing each folio, its document, who receives an alert, and tags such as covenants, priority, commercial, and residential.
 
-This site utiliseds AWS serverless services which minimises operational cost and will scale automatically to demand.
+This site utilises AWS serverless services which minimises operational cost and will scale automatically to demand.
