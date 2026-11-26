@@ -1,6 +1,6 @@
 # Product
 
-Codified is a public website for a technology and security consulting practice. v0.3.0 is the live site, and it takes briefs.
+Codified is a public website for a technology and security consulting practice. v0.4.0 is the live site, and it takes briefs.
 
 Agreed facts:
 

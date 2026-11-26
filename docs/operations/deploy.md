@@ -40,6 +40,18 @@ A push to `main` that changes `frontend/`, the enquiry function, `infrastructure
 
 If `AWS_DEPLOY_ROLE_ARN` is missing, the workflow stops before it calls AWS and prints the bootstrap command.
 
+## Hit analytics
+
+`scripts/setup-hits.py` sends CloudFront standard access logs for the live distribution to a private bucket, `codified-hits-<account-id>`, in Sydney. The files are Parquet, partitioned by distribution and hour. Run it with the project virtual environment after the site stack exists. Running it again leaves a matching bucket, delivery, and table as they are.
+
+The recorded fields are the time, visitor address, method, host, path, status, referrer, user agent, query string, country, and cache result. Cookies are not recorded. Country is the `c-country` log field. City is not a standard log field, so the script does not add a CloudFront function or change the distribution. A later site deploy does not remove this delivery.
+
+Objects under `hits/` and `athena-results/` expire after 90 days. Set `CODIFIED_HITS_RETENTION_DAYS` to keep them for a different number of days. The bucket stays private. Visitor addresses are in the log files and are not written to the site.
+
+The Athena table is `codified_hits.hits` in ap-southeast-2, in the workgroup `codified-hits`. The script prints a query that counts `.html` and `/` hits by `utm_source`, referrer, and country. Open Athena in Sydney, select that workgroup, and run the query. Logs can take a few minutes to appear, and a logging change can take up to 12 hours.
+
+CloudFront does not charge for turning standard logs on. The bucket and the Parquet conversion are billed by AWS. Empty `codified-hits-<account-id>` and delete it if you want the logs gone. Delete the delivery in the CloudFront console first, or the bucket policy will keep allowing delivery.
+
 ## Rollback
 
 - Content: check out the previous page, run `scripts/deploy-aws.ps1` again, and wait for the invalidation.

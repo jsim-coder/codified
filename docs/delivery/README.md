@@ -1,6 +1,6 @@
 # Delivery
 
-## v0.3.0 acceptance
+## v0.4.0 acceptance
 
 - The concept page states the practice, the two services, and the build / secure / manage approach, without a price, a client, or a borrowed line from another firm's site.
 - The projects page lists Mitigate, Atlantis Filtration, and Mystyled from `content/projects`. Articles are built from dated notes in `content/articles`, newest first, with one image beside the list and under the date on the article page.
@@ -21,7 +21,7 @@ Manual check: run the local site, submit the form, and confirm `.local/enquiries
 ## Next increments
 
 - Further project briefs and articles, added as dated or numbered Markdown when there is something to show.
-- WAF and access logs before the site is treated as a production launch.
+- WAF before the site is treated as a production launch. Access logs are turned on with `scripts/setup-hits.py`.
 
 ## Rollback
 

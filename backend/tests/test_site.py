@@ -32,7 +32,7 @@ BANNED_COPY = (
 
 
 def test_version_is_the_ideation_release() -> None:
-    assert __version__ == "0.3.0"
+    assert __version__ == "0.4.0"
 
 
 def test_preview_landing_states_the_customer_paths() -> None:
