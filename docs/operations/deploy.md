@@ -40,6 +40,18 @@ A push to `main` that changes `frontend/`, the enquiry function, `infrastructure
 
 If `AWS_DEPLOY_ROLE_ARN` is missing, the workflow stops before it calls AWS and prints the bootstrap command.
 
+## Articles
+
+An admin posts an article from `/admin.html`: a title, the text, and one JPEG, PNG, or WebP picture under 2 MB. The text and title are stored in DynamoDB table `codified-articles`. The picture is stored at `media/posts/` in the site bucket. Deploy syncs the site with `--delete` and excludes `media/*`, so a later deploy does not remove pictures.
+
+`scripts/seed-posts.py` copies each note in `content/articles` into that table when the slug is not already there. Deploy runs it. A second run leaves an article the admin has edited.
+
+A project uses the same table, partition `PROJECT`. An admin adds a title, the text, and up to eight JPEG, PNG, or WebP pictures. The pictures are stored at `media/projects/`. The projects page shows the first picture beside the text. The project page shows the text first, then each picture at full size, one after another. `scripts/seed-projects.py` copies each brief in `content/projects` when the slug is not already there. Deploy runs it. A second run leaves a project the admin has edited.
+
+The articles page and `/articles/{slug}` read `GET /api/posts`. Publishing, editing, and removing require the admin sign-in. A missing article is not a 404 from the API, because CloudFront would replace that with the HTML 404 page.
+
+The GitHub deploy role needs the article-table and CloudFront function permissions in `infrastructure/github-deploy-policy.json`. Re-run `scripts/bootstrap-github-oidc.ps1` before the next GitHub deploy so the live role matches.
+
 ## Hit analytics
 
 `scripts/setup-hits.py` sends CloudFront standard access logs for the live distribution to a private bucket, `codified-hits-<account-id>`, in Sydney. The files are Parquet, partitioned by distribution and hour. Run it with the project virtual environment after the site stack exists. Running it again leaves a matching bucket, delivery, and table as they are.

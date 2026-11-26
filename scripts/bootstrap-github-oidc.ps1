@@ -37,7 +37,7 @@ if (-not $zone) {
 }
 $zoneId = $zone.Id -replace "^/hostedzone/", ""
 
-$providerArn = (aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?ends_with(Arn, '$providerHost')].Arn" --output text).Trim()
+$providerArn = "$(aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?ends_with(Arn, '$providerHost')].Arn" --output text)".Trim()
 if ($LASTEXITCODE -ne 0) {
     throw "Could not list IAM OIDC providers."
 }
@@ -86,8 +86,12 @@ try {
     Set-Content -Path $tempTrust -Value $trust -Encoding ascii
     Set-Content -Path $tempPolicy -Value $policy -Encoding ascii
 
-    $existing = aws iam get-role --role-name $roleName --query "Role.Arn" --output text 2>$null
-    if ($LASTEXITCODE -ne 0) {
+    $savedPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    aws iam get-role --role-name $roleName --query "Role.Arn" --output text 2>$null | Out-Null
+    $roleExists = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = $savedPreference
+    if (-not $roleExists) {
         aws iam create-role `
             --role-name $roleName `
             --assume-role-policy-document $trustUri `

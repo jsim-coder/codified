@@ -88,7 +88,13 @@
         "cloudfront:UpdateResponseHeadersPolicy",
         "cloudfront:ListResponseHeadersPolicies",
         "cloudfront:CreateInvalidation",
-        "cloudfront:GetInvalidation"
+        "cloudfront:GetInvalidation",
+        "cloudfront:CreateFunction",
+        "cloudfront:DescribeFunction",
+        "cloudfront:GetFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:PublishFunction",
+        "cloudfront:DeleteFunction"
       ],
       "Resource": "*"
     },
@@ -194,7 +200,25 @@
         "dynamodb:DescribeTimeToLive",
         "dynamodb:UpdateTimeToLive"
       ],
-      "Resource": "arn:aws:dynamodb:ap-southeast-2:__ACCOUNT_ID__:table/codified-enquiries"
+      "Resource": [
+        "arn:aws:dynamodb:ap-southeast-2:__ACCOUNT_ID__:table/codified-enquiries",
+        "arn:aws:dynamodb:ap-southeast-2:__ACCOUNT_ID__:table/codified-articles"
+      ]
+    },
+    {
+      "Sid": "ArticleTableData",
+      "Effect": "Allow",
+      "Action": [
+        "dynamodb:PutItem",
+        "dynamodb:GetItem",
+        "dynamodb:Query",
+        "dynamodb:DeleteItem",
+        "dynamodb:UpdateItem"
+      ],
+      "Resource": [
+        "arn:aws:dynamodb:ap-southeast-2:__ACCOUNT_ID__:table/codified-articles",
+        "arn:aws:dynamodb:ap-southeast-2:__ACCOUNT_ID__:table/codified-articles/index/by-slug"
+      ]
     },
     {
       "Sid": "EnquiryLogs",

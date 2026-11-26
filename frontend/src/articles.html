@@ -26,48 +26,8 @@
     <p class="index">Articles</p>
     <h1>Notes</h1>
     <p>How a small practice builds, secures, and runs software.</p>
-    <div class="article-list">
-        <a class="article-row has-figure" href="/articles/light-bulb.html">
-          <img class="article-thumb" src="/articles/light-bulb/light-bulb-moment.webp" alt="">
-          <div>
-            <h2>AI&#x27;s Light Bulb Moment</h2>
-            <time datetime="2026-11-25">25 November 2026</time>
-            <p>Remember when switching to LED light bulbs became a no-brainer? The Software Light Bulb Moment has arrived!</p>
-          </div>
-        </a>
-        <a class="article-row has-figure" href="/articles/github.html">
-          <img class="article-thumb" src="/articles/github/github.webp" alt="">
-          <div>
-            <h2>A Word about Github</h2>
-            <time datetime="2026-11-23">23 November 2026</time>
-            <p>GitHub has evolved far beyond version control and effectively my primary governance gatekeeper—ensuring that high-velocity, AI-generated code passes strict automated checks before ever reaching production.</p>
-          </div>
-        </a>
-        <a class="article-row has-figure" href="/articles/cursor.html">
-          <img class="article-thumb" src="/articles/cursor/cursor.webp" alt="">
-          <div>
-            <h2>How are you using Cursor?</h2>
-            <time datetime="2026-11-23">23 November 2026</time>
-            <p>Cursor is an AI-native Integrated Development Environment (IDE) built as a direct fork of Visual Studio Code.</p>
-          </div>
-        </a>
-        <a class="article-row has-figure" href="/articles/aws-serverless.html">
-          <img class="article-thumb" src="/articles/aws-serverless/aws-serverless.webp" alt="">
-          <div>
-            <h2>Why Modern Engineering Teams Choose AWS Serverless</h2>
-            <time datetime="2026-11-22">22 November 2026</time>
-            <p>Building software traditionally meant spending as much time managing servers as writing product features. But not any more!</p>
-          </div>
-        </a>
-        <a class="article-row has-figure" href="/articles/windows-dev.html">
-          <img class="article-thumb" src="/articles/windows-dev/windows_dev.webp" alt="">
-          <div>
-            <h2>So what does a Windows Development Environment Look like?</h2>
-            <time datetime="2026-11-20">20 November 2026</time>
-            <p>Not everyone is a Mac fan!</p>
-          </div>
-        </a>
-    </div>
+    <p id="article-status" role="status">Loading articles.</p>
+    <div id="article-list" class="article-list"></div>
   </main>
   <footer class="footer">
     <div class="footer-inner">
@@ -83,5 +43,6 @@
       </nav>
     </div>
   </footer>
+  <script src="/js/articles.js"></script>
 </body>
 </html>

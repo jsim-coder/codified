@@ -16,4 +16,10 @@
 .quiet-note { margin: 0.2rem 0 0.6rem; color: var(--muted); }
 .note-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .note-form input { flex: 1; min-width: 12rem; width: auto; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; }
+.post-panel { margin: 0 0 2.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--line); }
+.post-panel h2 { font-size: 1.6rem; }
+.post-panel form { display: grid; gap: 0.45rem; max-width: 40rem; }
+#post-list, #project-list { list-style: none; padding: 0; margin: 1rem 0 0; }
+#post-list li, #project-list li { display: flex; gap: 0.8rem; align-items: center; justify-content: space-between; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
+#post-status { min-height: 1.4rem; color: var(--muted); }
 .status { font-weight: 700; }

@@ -90,6 +90,9 @@ rm -rf "$BUILD"
 mkdir -p "$BUILD"
 cp "$ROOT/backend/lambda/enquiry/enquiry_handler.py" "$BUILD/enquiry_handler.py"
 cp "$ROOT/backend/src/codified/enquiries.py" "$BUILD/enquiries.py"
+cp "$ROOT/backend/src/codified/posts.py" "$BUILD/posts.py"
+cp "$ROOT/backend/src/codified/prose.py" "$BUILD/prose.py"
+cp "$ROOT/backend/src/codified/project_posts.py" "$BUILD/project_posts.py"
 cp "$ROOT/backend/src/codified/acknowledgement.txt" "$BUILD/acknowledgement.txt"
 PACKAGED="$ROOT/build/site.packaged.yaml"
 aws cloudformation package \
@@ -149,17 +152,10 @@ esac
 mkdir -p "$ROOT/build"
 printf 'window.CODIFIED_ADMIN = { domain: "%s", clientId: "%s" };\n' "$ADMIN_DOMAIN" "$ADMIN_CLIENT" > "$ROOT/build/admin-config.js"
 
-if command -v python3 >/dev/null 2>&1; then
-  PROJECTS_PYTHON="python3"
-else
-  PROJECTS_PYTHON="python"
-fi
-"$PROJECTS_PYTHON" "$ROOT/scripts/build-projects.py"
-"$PROJECTS_PYTHON" "$ROOT/scripts/build-articles.py"
-
 aws s3 sync "$ROOT/frontend/src" "s3://${BUCKET}" \
   --region "$SITE_REGION" \
   --delete \
+  --exclude "media/*" \
   --cache-control "public, max-age=300"
 
 while IFS= read -r page; do
@@ -195,6 +191,9 @@ aws cognito-idp set-ui-customization \
   --client-id "$ADMIN_CLIENT" \
   --css "file://${CSS_FILE}" \
   --image-file "fileb://${LOGO_FILE}"
+
+SITE_BUCKET="$SITE_BUCKET_NAME" ARTICLE_TABLE="codified-articles" "$PYTHON_BIN" "$ROOT/scripts/seed-posts.py"
+SITE_BUCKET="$SITE_BUCKET_NAME" ARTICLE_TABLE="codified-articles" "$PYTHON_BIN" "$ROOT/scripts/seed-projects.py"
 
 aws cloudfront create-invalidation \
   --distribution-id "$DISTRIBUTION" \

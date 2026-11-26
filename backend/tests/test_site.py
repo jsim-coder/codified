@@ -32,7 +32,7 @@ BANNED_COPY = (
 
 
 def test_version_is_the_ideation_release() -> None:
-    assert __version__ == "0.4.0"
+    assert __version__ == "0.5.0"
 
 
 def test_preview_landing_states_the_customer_paths() -> None:
@@ -201,12 +201,16 @@ def test_article_body_renders_bold_and_lists(tmp_path: Path) -> None:
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
 
 
-def test_articles_page_matches_the_notes(tmp_path: Path) -> None:
-    source = REPO / "content" / "articles"
-    built = tmp_path / "site"
-    build_articles(source, built)
-    live = (site_root() / "articles.html").read_text(encoding="utf-8")
-    assert live == (built / "articles.html").read_text(encoding="utf-8")
+def test_articles_page_reads_the_store() -> None:
+    page = (site_root() / "articles.html").read_text(encoding="utf-8")
+    script = (site_root() / "js" / "articles.js").read_text(encoding="utf-8")
+    assert 'src="/js/articles.js"' in page
+    assert "textContent" in script
+    for banned in ("innerHTML", "eval(", "document.write", "new Function"):
+        assert banned not in script
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert '--exclude "media/*"' in deploy
+    assert "seed-posts.py" in deploy
 
 
 def test_article_notes_are_dated_and_keep_one_image(tmp_path: Path) -> None:
@@ -247,30 +251,25 @@ def test_article_notes_are_dated_and_keep_one_image(tmp_path: Path) -> None:
         build_articles(source, site)
 
 
-def test_project_pages_match_the_briefs(tmp_path: Path) -> None:
-    source = REPO / "content" / "projects"
-    built = tmp_path / "site"
-    build_projects(source, built)
+def test_project_pages_read_the_store() -> None:
     live_index = (site_root() / "projects.html").read_text(encoding="utf-8")
-    assert live_index == (built / "projects.html").read_text(encoding="utf-8")
+    script = (site_root() / "js" / "projects.js").read_text(encoding="utf-8")
+    assert "Here are some of the projects delivered by Codified." in live_index
+    assert "Each card provides a short brief of the project." in live_index
+    assert "/js/projects.js" in live_index
+    assert "article-row has-figure" in script
+    assert "project-shot" in script
+    assert "snap-grid" not in script
+    assert "textContent" in script
+    for banned in ("innerHTML", "eval(", "document.write", "new Function"):
+        assert banned not in script
+    assert not (site_root() / "projects" / "mitigate.html").exists()
     assert not (site_root() / "work.html").exists()
     assert 'href="/projects.html">Projects</a>' in PAGE.read_text(encoding="utf-8")
-    for slug, title in (
-        ("mitigate", "Mitigate"),
-        ("atlantis-filtration", "Atlantis Filtration"),
-        ("mystyled", "Mystyled"),
-    ):
-        page = (site_root() / "projects" / f"{slug}.html").read_text(encoding="utf-8")
-        assert page == (built / "projects" / f"{slug}.html").read_text(encoding="utf-8")
-        assert f"<h1>{title}</h1>" in page
-        assert "Screen snaps" in page
-        assert "gmail" not in page.lower()
-        assert "waterrelief" not in page.lower()
-        for banned in BANNED_COPY:
-            assert banned not in page
-    assert "detect changes in Land Titles dealings and caveats" in live_index
-    assert "A public site for a Sydney water-filtration business" in live_index
-    assert "A customer portal for Styled Electrical." in live_index
+    deploy = (REPO / "scripts" / "deploy-site.sh").read_text(encoding="utf-8")
+    assert "seed-projects.py" in deploy
+    assert "build-projects.py" not in deploy
+    assert "project_posts.py" in deploy
 
 
 def test_project_body_renders_bold_and_lists(tmp_path: Path) -> None:
@@ -418,6 +417,12 @@ def test_template_is_private_https_and_low_cost() -> None:
     assert "ThrottlingRateLimit: 2" in template
     assert "ThrottlingBurstLimit: 5" in template
     assert "codified-enquiries" in template
+    assert "codified-articles" in template
+    assert "GET /api/posts" in template
+    assert "GET /api/projects" in template
+    assert "media/posts/*" in template
+    assert "media/projects/*" in template
+    assert "codified-articles" in POLICY.read_text(encoding="utf-8")
     assert "DenyCloudFrontLambdaPackages" in template
     assert "DeletionPolicy: Retain" in template
     assert "codified-artifacts-" in deploy
@@ -445,8 +450,13 @@ def test_github_deploy_has_no_long_lived_keys() -> None:
     assert "cognito-idp:CreateUserPool" in policy
     assert "ses:CreateEmailIdentity" in policy
     assert "ses:SendEmail" not in policy
-    for forbidden in ("s3:*", "iam:*", "lambda:*", "dynamodb:*", "dynamodb:PutItem"):
+    for forbidden in ("s3:*", "iam:*", "lambda:*", "dynamodb:*"):
         assert forbidden not in policy
+    enquiry_policy = policy.split('"Sid": "EnquiryTable"')[1].split('"Sid": "ArticleTableData"')[0]
+    article_policy = policy.split('"Sid": "ArticleTableData"')[1].split('"Sid": "EnquiryLogs"')[0]
+    assert "dynamodb:PutItem" not in enquiry_policy
+    assert "dynamodb:PutItem" in article_policy
+    assert "table/codified-enquiries" not in article_policy
 
 
 def test_local_server_sends_security_headers_and_saves_an_enquiry(tmp_path: Path) -> None:

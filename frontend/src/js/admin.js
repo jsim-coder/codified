@@ -234,6 +234,381 @@
       return response.json();
     }).then(function (payload) {
       showList(payload.enquiries || [], Boolean(payload.more));
+      return loadPosts().then(function () {
+        return loadProjects();
+      });
+    });
+  }
+
+  var editingSlug = "";
+  var postPanel = document.getElementById("post-panel");
+  var postForm = document.getElementById("post-form");
+  var postStatus = document.getElementById("post-status");
+  var postList = document.getElementById("post-list");
+
+  function postSay(text) {
+    if (postStatus) {
+      postStatus.textContent = text;
+    }
+  }
+
+  function clearPostForm() {
+    editingSlug = "";
+    postForm.reset();
+    document.getElementById("post-submit").textContent = "Publish";
+  }
+
+  function loadPosts() {
+    if (!postPanel) {
+      return Promise.resolve();
+    }
+    postPanel.hidden = false;
+    return fetch("/api/posts", { headers: { accept: "application/json" } }).then(function (response) {
+      if (!response.ok) {
+        throw new Error("posts");
+      }
+      return response.json();
+    }).then(function (payload) {
+      showPosts(payload.articles || []);
+    }).catch(function () {
+      postSay("The articles could not be loaded.");
+    });
+  }
+
+  function showPosts(articles) {
+    postList.replaceChildren();
+    articles.forEach(function (item) {
+      if (!item || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug || "")) {
+        return;
+      }
+      var row = document.createElement("li");
+      var title = document.createElement("span");
+      title.textContent = item.title || item.slug;
+      var actions = document.createElement("span");
+      var edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn quiet";
+      edit.textContent = "Edit";
+      edit.addEventListener("click", function () {
+        startEdit(item.slug);
+      });
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn quiet";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", function () {
+        removePost(item.slug);
+      });
+      actions.appendChild(edit);
+      actions.appendChild(remove);
+      row.appendChild(title);
+      row.appendChild(actions);
+      postList.appendChild(row);
+    });
+  }
+
+  function startEdit(slug) {
+    fetch("/api/posts/" + slug, { headers: { accept: "application/json" } }).then(function (response) {
+      if (!response.ok) {
+        throw new Error("post");
+      }
+      return response.json();
+    }).then(function (payload) {
+      var item = payload.article;
+      if (!item) {
+        postSay("That article was not found.");
+        return;
+      }
+      editingSlug = slug;
+      document.getElementById("post-title").value = item.title || "";
+      document.getElementById("post-body").value = item.body || "";
+      document.getElementById("post-submit").textContent = "Save";
+      postSay("Saving keeps the same address. Choose a picture only if you want to replace it.");
+    }).catch(function () {
+      postSay("That article could not be opened.");
+    });
+  }
+
+  function removePost(slug) {
+    var headers = { "content-type": "application/json", accept: "application/json" };
+    if (currentToken) {
+      headers.authorization = "Bearer " + currentToken;
+    }
+    fetch("/api/posts/delete", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ slug: slug }),
+    }).then(function (response) {
+      if (response.status === 401) {
+        showSignedOut("Sign in to post an article.");
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error("delete");
+      }
+      if (editingSlug === slug) {
+        clearPostForm();
+      }
+      postSay("Removed.");
+      return loadPosts();
+    }).catch(function () {
+      postSay("That article could not be removed.");
+    });
+  }
+
+  function picturePayload(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file) {
+        resolve(null);
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () {
+        reject(new Error("picture"));
+      };
+      reader.onload = function () {
+        var value = String(reader.result || "");
+        var marker = value.indexOf(",");
+        resolve({
+          content_type: file.type,
+          data: marker === -1 ? value : value.slice(marker + 1),
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  var editingProject = "";
+  var projectPanel = document.getElementById("project-panel");
+  var projectForm = document.getElementById("project-form");
+  var projectStatus = document.getElementById("project-status");
+  var projectList = document.getElementById("project-list");
+
+  function projectSay(text) {
+    if (projectStatus) {
+      projectStatus.textContent = text;
+    }
+  }
+
+  function clearProjectForm() {
+    editingProject = "";
+    projectForm.reset();
+    document.getElementById("project-submit").textContent = "Publish";
+  }
+
+  function loadProjects() {
+    if (!projectPanel) {
+      return Promise.resolve();
+    }
+    projectPanel.hidden = false;
+    return fetch("/api/projects", { headers: { accept: "application/json" } }).then(function (response) {
+      if (!response.ok) {
+        throw new Error("projects");
+      }
+      return response.json();
+    }).then(function (payload) {
+      showProjects(payload.projects || []);
+    }).catch(function () {
+      projectSay("The projects could not be loaded.");
+    });
+  }
+
+  function showProjects(projects) {
+    projectList.replaceChildren();
+    projects.forEach(function (item) {
+      if (!item || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug || "")) {
+        return;
+      }
+      var row = document.createElement("li");
+      var title = document.createElement("span");
+      title.textContent = item.title || item.slug;
+      var actions = document.createElement("span");
+      var edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn quiet";
+      edit.textContent = "Edit";
+      edit.addEventListener("click", function () {
+        startProjectEdit(item.slug);
+      });
+      var remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn quiet";
+      remove.textContent = "Remove";
+      remove.addEventListener("click", function () {
+        removeProject(item.slug);
+      });
+      actions.appendChild(edit);
+      actions.appendChild(remove);
+      row.appendChild(title);
+      row.appendChild(actions);
+      projectList.appendChild(row);
+    });
+  }
+
+  function startProjectEdit(slug) {
+    fetch("/api/projects/" + slug, { headers: { accept: "application/json" } }).then(function (response) {
+      if (!response.ok) {
+        throw new Error("project");
+      }
+      return response.json();
+    }).then(function (payload) {
+      var item = payload.project;
+      if (!item) {
+        projectSay("That project was not found.");
+        return;
+      }
+      editingProject = slug;
+      document.getElementById("project-title").value = item.title || "";
+      document.getElementById("project-body").value = item.body || "";
+      document.getElementById("project-submit").textContent = "Save";
+      projectSay("Saving keeps the same address. Choose pictures only if you want to replace them.");
+    }).catch(function () {
+      projectSay("That project could not be opened.");
+    });
+  }
+
+  function removeProject(slug) {
+    var headers = { "content-type": "application/json", accept: "application/json" };
+    if (currentToken) {
+      headers.authorization = "Bearer " + currentToken;
+    }
+    fetch("/api/projects/delete", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify({ slug: slug }),
+    }).then(function (response) {
+      if (response.status === 401) {
+        showSignedOut("Sign in to add a project.");
+        return null;
+      }
+      if (!response.ok) {
+        throw new Error("delete");
+      }
+      if (editingProject === slug) {
+        clearProjectForm();
+      }
+      projectSay("Removed.");
+      return loadProjects();
+    }).catch(function () {
+      projectSay("That project could not be removed.");
+    });
+  }
+
+  function picturesPayload(files) {
+    var pending = [];
+    for (var index = 0; index < files.length; index += 1) {
+      pending.push(picturePayload(files[index]));
+    }
+    return Promise.all(pending);
+  }
+
+  if (projectForm) {
+    document.getElementById("project-clear").addEventListener("click", function () {
+      clearProjectForm();
+      projectSay("");
+    });
+    projectForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var button = document.getElementById("project-submit");
+      button.disabled = true;
+      var files = document.getElementById("project-images").files;
+      picturesPayload(files).then(function (images) {
+        var payload = {
+          title: document.getElementById("project-title").value,
+          body: document.getElementById("project-body").value,
+        };
+        var url = "/api/projects";
+        if (editingProject) {
+          payload.slug = editingProject;
+          url = "/api/projects/update";
+          if (images.length) {
+            payload.images = images;
+          }
+        } else if (images.length) {
+          payload.images = images;
+        }
+        var headers = { "content-type": "application/json", accept: "application/json" };
+        if (currentToken) {
+          headers.authorization = "Bearer " + currentToken;
+        }
+        return fetch(url, { method: "POST", headers: headers, body: JSON.stringify(payload) });
+      }).then(function (response) {
+        button.disabled = false;
+        if (!response) {
+          return null;
+        }
+        if (response.status === 401) {
+          showSignedOut("Sign in to add a project.");
+          return null;
+        }
+        return response.json().then(function (payload) {
+          if (!response.ok) {
+            projectSay(payload.message || "That project could not be saved.");
+            return null;
+          }
+          projectSay(editingProject ? "Saved." : "Published.");
+          clearProjectForm();
+          return loadProjects();
+        });
+      }).catch(function () {
+        button.disabled = false;
+        projectSay("That project could not be saved.");
+      });
+    });
+  }
+
+  if (postForm) {
+    document.getElementById("post-clear").addEventListener("click", function () {
+      clearPostForm();
+      postSay("");
+    });
+    postForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      var button = document.getElementById("post-submit");
+      button.disabled = true;
+      var file = document.getElementById("post-image").files[0];
+      picturePayload(file).then(function (image) {
+        var payload = {
+          title: document.getElementById("post-title").value,
+          body: document.getElementById("post-body").value,
+        };
+        var url = "/api/posts";
+        if (editingSlug) {
+          payload.slug = editingSlug;
+          url = "/api/posts/update";
+          if (image) {
+            payload.image = image;
+          }
+        } else if (image) {
+          payload.image = image;
+        }
+        var headers = { "content-type": "application/json", accept: "application/json" };
+        if (currentToken) {
+          headers.authorization = "Bearer " + currentToken;
+        }
+        return fetch(url, { method: "POST", headers: headers, body: JSON.stringify(payload) });
+      }).then(function (response) {
+        button.disabled = false;
+        if (!response) {
+          return null;
+        }
+        if (response.status === 401) {
+          showSignedOut("Sign in to post an article.");
+          return null;
+        }
+        return response.json().then(function (payload) {
+          if (!response.ok) {
+            postSay(payload.message || "That article could not be saved.");
+            return null;
+          }
+          postSay(editingSlug ? "Saved." : "Published.");
+          clearPostForm();
+          return loadPosts();
+        });
+      }).catch(function () {
+        button.disabled = false;
+        postSay("That article could not be saved.");
+      });
     });
   }
 
@@ -241,6 +616,12 @@
     signOut.hidden = true;
     signIn.hidden = false;
     forgotPassword.hidden = false;
+    if (postPanel) {
+      postPanel.hidden = true;
+    }
+    if (projectPanel) {
+      projectPanel.hidden = true;
+    }
     if (location.search) {
       history.replaceState({}, "", "admin.html");
     }

@@ -67,6 +67,59 @@ def render_body(lines: list[str]) -> str:
     return "\n".join(blocks)
 
 
+def document_blocks(lines: list[str]) -> list[dict]:
+    """The same marks as render_body, as data the browser can show with textContent."""
+    blocks: list[dict] = []
+    index = 0
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if not stripped:
+            index += 1
+            continue
+        heading = _HEADING.match(stripped)
+        if heading:
+            level = len(heading.group(1))
+            blocks.append({"type": f"h{level}", "inlines": inline_runs(heading.group(2).strip())})
+            index += 1
+            continue
+        if stripped == "---":
+            blocks.append({"type": "hr"})
+            index += 1
+            continue
+        if _BULLET.match(stripped):
+            items, index = _run_items(lines, index, _BULLET)
+            blocks.append({"type": "ul", "items": items})
+            continue
+        if _NUMBER.match(stripped):
+            items, index = _run_items(lines, index, _NUMBER)
+            blocks.append({"type": "ol", "items": items})
+            continue
+        if _starts_table(lines, index):
+            table, index = _table_block(lines, index)
+            blocks.append(table)
+            continue
+        paragraph: list[str] = []
+        while index < len(lines) and lines[index].strip() and not _structural(lines[index]) and not _starts_table(lines, index):
+            paragraph.append(lines[index].strip())
+            index += 1
+        blocks.append({"type": "p", "inlines": inline_runs(" ".join(paragraph))})
+    return blocks
+
+
+def inline_runs(text: str) -> list[dict[str, str | bool]]:
+    runs: list[dict[str, str | bool]] = []
+    position = 0
+    for match in _BOLD.finditer(text):
+        if match.start() > position:
+            runs.append({"text": text[position:match.start()]})
+        if match.group(1):
+            runs.append({"text": match.group(1), "bold": True})
+        position = match.end()
+    if position < len(text):
+        runs.append({"text": text[position:]})
+    return runs
+
+
 def _inline(text: str) -> str:
     safe = escape(text)
     return _BOLD.sub(lambda match: f"<strong>{match.group(1)}</strong>", safe)
@@ -165,6 +218,35 @@ def _render_table(lines: list[str], index: int) -> tuple[str, int]:
         "      </div>"
     )
     return table, index
+
+
+def _run_items(lines: list[str], index: int, pattern: re.Pattern[str]) -> tuple[list[list[dict]], int]:
+    items: list[list[dict]] = []
+    while index < len(lines) and pattern.match(lines[index].strip()):
+        text = pattern.sub("", lines[index].strip(), count=1)
+        items.append(inline_runs(text))
+        index += 1
+    return items, index
+
+
+def _table_block(lines: list[str], index: int) -> tuple[dict, int]:
+    header = _split_row(lines[index]) or []
+    alignments = _alignments(lines[index + 1], len(header)) or []
+    index += 2
+    rows: list[list[list[dict]]] = []
+    while index < len(lines) and lines[index].strip() and not _structural(lines[index]):
+        cells = _split_row(lines[index])
+        if cells is None:
+            break
+        padded = cells + [""] * max(0, len(header) - len(cells))
+        rows.append([inline_runs(text) for text in padded[: max(len(header), len(cells))]])
+        index += 1
+    return {
+        "type": "table",
+        "align": alignments,
+        "header": [inline_runs(text) for text in header],
+        "rows": rows,
+    }, index
 
 
 def _list_items(lines: list[str], index: int, pattern: re.Pattern[str]) -> tuple[str, int]:

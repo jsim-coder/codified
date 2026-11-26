@@ -30,6 +30,44 @@ class Project:
     body: str
 
 
+def load_project_sources(source: Path) -> list[dict]:
+    """Raw briefs for the project store. Pictures stay in filename order."""
+    if not source.is_dir():
+        return []
+    records = []
+    for path in sorted(source.glob("*.md")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not lines or not lines[0].startswith("# "):
+            raise ValueError(f"{path.name} needs a title on the first line.")
+        title = lines[0][2:].strip()
+        if not title:
+            raise ValueError(f"{path.name} needs a title.")
+        stem = path.stem
+        order = 0
+        slug = stem
+        if len(stem) > 3 and stem[2] == "-" and stem[:2].isdigit():
+            order = int(stem[:2])
+            slug = stem[3:]
+        if not slug.replace("-", "").isalnum():
+            raise ValueError(f"{path.name} needs a plain file name.")
+        folder = path.parent / slug
+        images = []
+        if folder.is_dir():
+            images = sorted(
+                item for item in folder.iterdir() if item.is_file() and item.suffix.lower() in SNAP_SUFFIXES
+            )
+        records.append(
+            {
+                "slug": slug,
+                "title": title,
+                "body": "\n".join(lines[1:]).strip(),
+                "order": f"{order:04d}",
+                "images": images,
+            }
+        )
+    return records
+
+
 def load_projects(source: Path) -> list[Project]:
     paths = sorted(source.glob("*.md"))
     if not paths:

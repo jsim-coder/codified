@@ -28,6 +28,42 @@
       <button id="sign-out" class="btn quiet" type="button" hidden>Sign out</button>
     </div>
     <p id="status" role="status"></p>
+    <section id="post-panel" class="post-panel" hidden>
+      <h2>Post an article</h2>
+      <p>A title, the text, and one picture. Publishing adds it to the articles page.</p>
+      <form id="post-form">
+        <label for="post-title">Title</label>
+        <input id="post-title" name="title" maxlength="140" required>
+        <label for="post-body">Text</label>
+        <textarea id="post-body" name="body" maxlength="8000" required></textarea>
+        <label for="post-image">Picture</label>
+        <input id="post-image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+        <div class="admin-actions">
+          <button id="post-submit" class="btn" type="submit">Publish</button>
+          <button id="post-clear" class="btn quiet" type="button">Clear</button>
+        </div>
+      </form>
+      <p id="post-status" role="status"></p>
+      <ul id="post-list"></ul>
+    </section>
+    <section id="project-panel" class="post-panel" hidden>
+      <h2>Add a project</h2>
+      <p>A title, the text, then the screen snaps. The first picture is shown beside the title. Every picture appears under the text.</p>
+      <form id="project-form">
+        <label for="project-title">Title</label>
+        <input id="project-title" name="title" maxlength="140" required>
+        <label for="project-body">Text</label>
+        <textarea id="project-body" name="body" maxlength="8000" required></textarea>
+        <label for="project-images">Screen snaps</label>
+        <input id="project-images" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+        <div class="admin-actions">
+          <button id="project-submit" class="btn" type="submit">Publish</button>
+          <button id="project-clear" class="btn quiet" type="button">Clear</button>
+        </div>
+      </form>
+      <p id="project-status" role="status"></p>
+      <ul id="project-list"></ul>
+    </section>
     <p id="enquiry-empty" hidden>No briefs yet.</p>
     <div id="enquiry-table" class="table-wrap" hidden>
       <table>

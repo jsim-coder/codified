@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from codified.articles import load_article_sources
 from codified.enquiries import (
     SAVE_FAILED_MESSAGE,
     SUCCESS_MESSAGE,
@@ -21,6 +23,28 @@ from codified.enquiries import (
     next_enquiry_state,
     parse_body,
 )
+from codified.posts import (
+    MAX_REQUEST_BYTES,
+    PostRejected,
+    accept_delete,
+    accept_new,
+    accept_update as accept_post_update,
+    article_view,
+    image_key,
+    summary_view,
+)
+from codified.project_posts import (
+    MAX_REQUEST_BYTES as MAX_PROJECT_BYTES,
+    accept_delete as accept_project_delete,
+    accept_new as accept_project,
+    accept_update as accept_project_update,
+    image_keys as project_image_keys,
+    next_order,
+    project_view,
+    stored_keys,
+    summary_view as project_summary,
+)
+from codified.projects import SNAP_SUFFIXES, load_project_sources
 from codified.security_headers import SECURITY_HEADERS
 
 CANDIDATE_PORTS = (8000, 8002, 8088, 8765, 18080)
@@ -90,6 +114,34 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if path == "/api/enquiries":
             self._list_local_enquiries()
             return
+        if path == "/api/posts":
+            self._json_response(200, {"articles": [summary_view(item) for item in _local_articles()]})
+            return
+        if path.startswith("/api/posts/"):
+            slug = path.rsplit("/", 1)[-1]
+            found = next((item for item in _local_articles() if item["slug"] == slug), None)
+            self._json_response(200, {"article": article_view(found) if found else None})
+            return
+        if path.startswith("/media/posts/"):
+            self._serve_media(path.removeprefix("/media/posts/"))
+            return
+        if path == "/api/projects":
+            self._json_response(200, {"projects": [project_summary(item) for item in _local_projects()]})
+            return
+        if path.startswith("/api/projects/"):
+            slug = path.rsplit("/", 1)[-1]
+            found = next((item for item in _local_projects() if item["slug"] == slug), None)
+            self._json_response(200, {"project": project_view(found) if found else None})
+            return
+        if path.startswith("/media/projects/"):
+            self._serve_media_file(_project_media_file(path.removeprefix("/media/projects/")))
+            return
+        if path.startswith("/articles/") and _article_shell(path):
+            self._serve_site_file("article.html")
+            return
+        if path.startswith("/projects/") and _content_shell(path, "/projects/"):
+            self._serve_site_file("project.html")
+            return
         if path == "/previews" or path.startswith("/previews/"):
             self._serve_preview(path)
             return
@@ -111,6 +163,24 @@ class SiteHandler(SimpleHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if path == "/api/enquiries/update":
             self._update_local_enquiry()
+            return
+        if path == "/api/posts":
+            self._create_local_post()
+            return
+        if path == "/api/posts/update":
+            self._update_local_post()
+            return
+        if path == "/api/posts/delete":
+            self._delete_local_post()
+            return
+        if path == "/api/projects":
+            self._create_local_project()
+            return
+        if path == "/api/projects/update":
+            self._update_local_project()
+            return
+        if path == "/api/projects/delete":
+            self._delete_local_project()
             return
         if path != "/api/enquiries":
             self.send_error(405, "Method not allowed")
@@ -142,13 +212,205 @@ class SiteHandler(SimpleHTTPRequestHandler):
 
     def _read_limited_body(self) -> bytes | None | bool:
         """Return the body, None when the length is unreadable, or False when it is too large."""
+        return self._read_body(MAX_BODY_BYTES)
+
+    def _read_body(self, limit: int) -> bytes | None | bool:
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             return None
-        if length < 0 or length > MAX_BODY_BYTES:
+        if length < 0 or length > limit:
             return False
         return self.rfile.read(length)
+
+    def _serve_site_file(self, name: str) -> None:
+        body = (Path(self.directory) / name).read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _serve_media(self, name: str) -> None:
+        self._serve_media_file(_media_file(name))
+
+    def _serve_media_file(self, candidate: Path | None) -> None:
+        if candidate is None:
+            self.send_error(404, "Not found")
+            return
+        body = candidate.read_bytes()
+        kinds = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+        self.send_response(200)
+        self.send_header("Content-Type", kinds.get(candidate.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _post_payload(self) -> dict | None:
+        raw = self._read_body(MAX_REQUEST_BYTES)
+        if raw is None or raw is False:
+            self._json_response(400 if raw is None else 413, {"message": "That article could not be read."})
+            return None
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json_response(400, {"message": "That article could not be read."})
+            return None
+        return payload if isinstance(payload, dict) else {}
+
+    def _create_local_post(self) -> None:
+        payload = self._post_payload()
+        if payload is None:
+            return
+        try:
+            record = accept_new(payload, datetime.now(timezone.utc))
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_articles()
+        if any(item["slug"] == record["slug"] for item in items) or any(
+            item["slug"] == record["slug"] for item in _local_projects()
+        ):
+            self._json_response(400, {"message": "An article already uses that title."})
+            return
+        key = _save_local_image(record)
+        items.insert(0, _stored_post(record, key))
+        _write_local_articles(items)
+        self._json_response(201, {"article": summary_view(_stored_post(record, key))})
+
+    def _update_local_post(self) -> None:
+        payload = self._post_payload()
+        if payload is None:
+            return
+        try:
+            change = accept_post_update(payload)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_articles()
+        current = next((item for item in items if item["slug"] == change["slug"]), None)
+        if current is None:
+            self._json_response(400, {"message": "That article was not found."})
+            return
+        key = current.get("image", "")
+        if change["replace_image"]:
+            _remove_local_image(key)
+            picture = change["image"]
+            if picture is None:
+                key = ""
+            else:
+                key = _save_local_image(
+                    {
+                        "slug": current["slug"],
+                        "image_bytes": picture["data"],
+                        "image_ext": picture["extension"],
+                    }
+                )
+        current["title"] = change["title"]
+        current["body"] = change["body"]
+        current["image"] = key
+        _write_local_articles(items)
+        self._json_response(200, {"article": summary_view(current)})
+
+    def _delete_local_post(self) -> None:
+        payload = self._post_payload()
+        if payload is None:
+            return
+        try:
+            slug = accept_delete(payload)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_articles()
+        kept = []
+        for item in items:
+            if item["slug"] == slug:
+                _remove_local_image(item.get("image", ""))
+            else:
+                kept.append(item)
+        _write_local_articles(kept)
+        self._json_response(200, {"ok": True})
+
+    def _project_payload(self) -> dict | None:
+        raw = self._read_body(MAX_PROJECT_BYTES)
+        if raw is None:
+            self._json_response(400, {"message": "That project could not be read."})
+            return None
+        if raw is False:
+            self._json_response(413, {"message": "That project is too large. Use fewer or smaller pictures."})
+            return None
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json_response(400, {"message": "That project could not be read."})
+            return None
+        return payload if isinstance(payload, dict) else {}
+
+    def _create_local_project(self) -> None:
+        payload = self._project_payload()
+        if payload is None:
+            return
+        try:
+            draft = accept_project(payload, "0000")
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_projects()
+        if any(item["slug"] == draft["slug"] for item in items) or any(
+            item["slug"] == draft["slug"] for item in _local_articles()
+        ):
+            self._json_response(400, {"message": "A project or article already uses that title."})
+            return
+        draft["sk"] = f"{next_order(items)}#{draft['slug']}"
+        keys = _save_local_snaps(draft["slug"], draft["images"])
+        stored = _stored_project(draft, keys)
+        items.append(stored)
+        items.sort(key=lambda item: item["sk"])
+        _write_local_projects(items)
+        self._json_response(201, {"project": project_summary(stored)})
+
+    def _update_local_project(self) -> None:
+        payload = self._project_payload()
+        if payload is None:
+            return
+        try:
+            change = accept_project_update(payload)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_projects()
+        current = next((item for item in items if item["slug"] == change["slug"]), None)
+        if current is None:
+            self._json_response(400, {"message": "That project was not found."})
+            return
+        keys = current.get("images", "")
+        if change["replace_images"]:
+            _remove_local_snaps(keys)
+            keys = _save_local_snaps(current["slug"], change["images"])
+        current["title"] = change["title"]
+        current["body"] = change["body"]
+        current["images"] = keys
+        _write_local_projects(items)
+        self._json_response(200, {"project": project_summary(current)})
+
+    def _delete_local_project(self) -> None:
+        payload = self._project_payload()
+        if payload is None:
+            return
+        try:
+            slug = accept_project_delete(payload)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_projects()
+        kept = []
+        for item in items:
+            if item["slug"] == slug:
+                _remove_local_snaps(item.get("images", ""))
+            else:
+                kept.append(item)
+        _write_local_projects(kept)
+        self._json_response(200, {"ok": True})
 
     def _list_local_enquiries(self) -> None:
         rows = []
@@ -253,6 +515,199 @@ def _write_local_enquiries(items: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = "".join(json.dumps(item, ensure_ascii=True) + "\n" for item in items)
     path.write_text(text, encoding="utf-8")
+
+
+def _repo() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _posts_path() -> Path:
+    return _repo() / ".local" / "posts.json"
+
+
+def _article_shell(url_path: str) -> bool:
+    return _content_shell(url_path, "/articles/")
+
+
+def _content_shell(url_path: str, prefix: str) -> bool:
+    rest = url_path.removeprefix(prefix)
+    if not rest or "/" in rest:
+        return False
+    return "." not in rest or rest.endswith(".html")
+
+
+def _media_file(name: str) -> Path | None:
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    local = _repo() / ".local" / "media" / "posts" / name
+    if local.is_file():
+        return local
+    slug, dot, ext = name.rpartition(".")
+    if not dot:
+        return None
+    folder = _repo() / "content" / "articles" / slug
+    if not folder.is_dir():
+        return None
+    matches = [path for path in folder.iterdir() if path.is_file() and path.suffix.lower() == f".{ext.lower()}"]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _local_articles() -> list[dict[str, str]]:
+    path = _posts_path()
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            return [item for item in loaded if isinstance(item, dict)]
+    rows = []
+    for source in load_article_sources(_repo() / "content" / "articles"):
+        image = source["image"]
+        key = ""
+        if image is not None:
+            suffix = ".jpg" if image.suffix.lower() == ".jpeg" else image.suffix.lower()
+            key = f"media/posts/{source['slug']}{suffix}"
+        rows.append(
+            {
+                "slug": source["slug"],
+                "title": source["title"],
+                "body": source["body"],
+                "created_at": source["created_at"],
+                "sk": f"{source['created_at']}#{source['slug']}",
+                "image": key,
+            }
+        )
+    rows.sort(key=lambda item: item["created_at"], reverse=True)
+    return rows
+
+
+def _write_local_articles(items: list[dict[str, str]]) -> None:
+    path = _posts_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items), encoding="utf-8")
+
+
+def _stored_post(record: dict, key: str) -> dict[str, str]:
+    return {
+        "slug": record["slug"],
+        "title": record["title"],
+        "body": record["body"],
+        "created_at": record["created_at"],
+        "sk": record["sk"],
+        "image": key,
+    }
+
+
+def _save_local_image(record: dict) -> str:
+    if "image_bytes" not in record:
+        return ""
+    key = image_key(record["slug"], record["image_ext"])
+    path = _repo() / ".local" / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(record["image_bytes"])
+    return key
+
+
+def _remove_local_image(key: str) -> None:
+    if not key.startswith("media/posts/"):
+        return
+    path = _repo() / ".local" / key
+    if path.is_file():
+        path.unlink()
+
+
+def _projects_path() -> Path:
+    return _repo() / ".local" / "projects.json"
+
+
+def _project_media_file(name: str) -> Path | None:
+    if name.count("/") != 1 or ".." in name or "\\" in name:
+        return None
+    slug, file_name = name.split("/")
+    local = _repo() / ".local" / "media" / "projects" / slug / file_name
+    if local.is_file():
+        return local
+    if len(file_name) < 3 or not file_name[:2].isdigit():
+        return None
+    index = int(file_name[:2])
+    folder = _repo() / "content" / "projects" / slug
+    if not folder.is_dir():
+        return None
+    images = sorted(
+        path for path in folder.iterdir() if path.is_file() and path.suffix.lower() in SNAP_SUFFIXES
+    )
+    if 1 <= index <= len(images):
+        return images[index - 1]
+    return None
+
+
+def _local_projects() -> list[dict[str, str]]:
+    path = _projects_path()
+    if path.is_file():
+        try:
+            loaded = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            loaded = []
+        if isinstance(loaded, list):
+            rows = [item for item in loaded if isinstance(item, dict)]
+            rows.sort(key=lambda item: item.get("sk", ""))
+            return rows
+    rows = []
+    for source in load_project_sources(_repo() / "content" / "projects"):
+        keys = []
+        for index, image in enumerate(source["images"], start=1):
+            suffix = ".jpg" if image.suffix.lower() == ".jpeg" else image.suffix.lower()
+            keys.append(f"media/projects/{source['slug']}/{index:02d}{suffix}")
+        rows.append(
+            {
+                "pk": "PROJECT",
+                "sk": f"{source['order']}#{source['slug']}",
+                "slug": source["slug"],
+                "title": source["title"],
+                "body": source["body"],
+                "created_at": "",
+                "images": json.dumps(keys),
+            }
+        )
+    rows.sort(key=lambda item: item["sk"])
+    return rows
+
+
+def _write_local_projects(items: list[dict[str, str]]) -> None:
+    path = _projects_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items), encoding="utf-8")
+
+
+def _stored_project(record: dict, keys: str) -> dict[str, str]:
+    return {
+        "pk": "PROJECT",
+        "slug": record["slug"],
+        "title": record["title"],
+        "body": record["body"],
+        "created_at": record.get("created_at", ""),
+        "sk": record["sk"],
+        "images": keys,
+    }
+
+
+def _save_local_snaps(slug: str, snaps: list[dict]) -> str:
+    encoded = project_image_keys(slug, snaps)
+    for key, snap in zip(json.loads(encoded), snaps):
+        path = _repo() / ".local" / key
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(snap["data"])
+    return encoded
+
+
+def _remove_local_snaps(keys: str) -> None:
+    for key in stored_keys(keys):
+        path = _repo() / ".local" / key
+        if path.is_file():
+            path.unlink()
 
 
 def make_server(host: str, port: int) -> ThreadingHTTPServer:

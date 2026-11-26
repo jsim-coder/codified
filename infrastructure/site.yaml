@@ -176,6 +176,9 @@ Resources:
             - HEAD
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
           ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          FunctionAssociations:
+            - EventType: viewer-request
+              FunctionARN: !GetAtt ArticleRewrite.FunctionARN
         CustomErrorResponses:
           - ErrorCode: 403
             ResponseCode: 404
@@ -300,6 +303,79 @@ Resources:
         - Key: CostAllocation
           Value: ideation
 
+  ArticleTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: codified-articles
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+        - AttributeName: slug
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: by-slug
+          KeySchema:
+            - AttributeName: slug
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: false
+      Tags:
+        - Key: Application
+          Value: codified
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Owner
+          Value: codified
+        - Key: CostAllocation
+          Value: ideation
+
+  ArticleRewrite:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: codified-article-rewrite
+      AutoPublish: true
+      FunctionConfig:
+        Comment: Serve the article and project pages for their public addresses
+        Runtime: cloudfront-js-2.0
+      FunctionCode: |
+        function handler(event) {
+          var request = event.request;
+          var uri = request.uri;
+          var rules = [
+            ["/articles/", "/article.html"],
+            ["/projects/", "/project.html"]
+          ];
+          var i;
+          for (i = 0; i < rules.length; i++) {
+            if (uri.indexOf(rules[i][0]) !== 0) {
+              continue;
+            }
+            var rest = uri.substring(rules[i][0].length);
+            if (rest.indexOf("/") !== -1) {
+              return request;
+            }
+            if (rest.length > 0 && (rest.indexOf(".") === -1 || rest.slice(-5) === ".html")) {
+              request.uri = rules[i][1];
+            }
+            return request;
+          }
+          return request;
+        }
+
   EnquiryLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -331,6 +407,23 @@ Resources:
                   - dynamodb:GetItem
                   - dynamodb:UpdateItem
                 Resource: !GetAtt EnquiryTable.Arn
+              - Effect: Allow
+                Action:
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                  - dynamodb:GetItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:UpdateItem
+                Resource:
+                  - !GetAtt ArticleTable.Arn
+                  - !Sub "${ArticleTable.Arn}/index/by-slug"
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub "${SiteBucket.Arn}/media/posts/*"
+                  - !Sub "${SiteBucket.Arn}/media/projects/*"
 
   EnquiryMailPolicy:
     Type: AWS::IAM::Policy
@@ -388,6 +481,8 @@ Resources:
       Environment:
         Variables:
           ENQUIRY_TABLE: !Ref EnquiryTable
+          ARTICLE_TABLE: !Ref ArticleTable
+          SITE_BUCKET: !Ref SiteBucket
           NOTIFY_EMAIL: !Ref NotifyEmail
       Tags:
         - Key: Application
@@ -432,6 +527,19 @@ Resources:
       DefaultRouteSettings:
         ThrottlingBurstLimit: 5
         ThrottlingRateLimit: 2
+      RouteSettings:
+        "GET /api/posts":
+          ThrottlingBurstLimit: 20
+          ThrottlingRateLimit: 10
+        "GET /api/posts/{slug}":
+          ThrottlingBurstLimit: 20
+          ThrottlingRateLimit: 10
+        "GET /api/projects":
+          ThrottlingBurstLimit: 20
+          ThrottlingRateLimit: 10
+        "GET /api/projects/{slug}":
+          ThrottlingBurstLimit: 20
+          ThrottlingRateLimit: 10
 
   EnquiryPermission:
     Type: AWS::Lambda::Permission
@@ -528,7 +636,7 @@ Resources:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
       GroupName: admin
-      Description: Can read website briefs
+      Description: Can read website briefs and post articles
       UserPoolId: !Ref AdminUserPool
       Precedence: 1
 
@@ -584,6 +692,49 @@ Resources:
       AuthorizerId: !Ref EnquiryAuthorizer
       Target: !Sub "integrations/${EnquiryIntegration}"
 
+  PostListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/posts"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  PostReadRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/posts/{slug}"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  PostCreateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/posts"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  PostUpdateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/posts/update"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  PostDeleteRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/posts/delete"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
   EnquiryListPermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -606,6 +757,159 @@ Resources:
         - ApiId: !Ref EnquiryHttpApi
           Stage: $default
 
+  PostListPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/posts"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  PostReadPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/posts/*"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  PostCreatePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/posts"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  PostUpdatePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/posts/update"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/projects"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  ProjectReadRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/projects/{slug}"
+      AuthorizationType: NONE
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  ProjectCreateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/projects"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  ProjectUpdateRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/projects/update"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  ProjectDeleteRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/projects/delete"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  PostDeletePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/posts/delete"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectListPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/projects"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectReadPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/projects/*"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectCreatePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/projects"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectUpdatePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/projects/update"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectDeletePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/projects/delete"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
 Outputs:
   BucketName:
     Description: Private site bucket
@@ -622,6 +926,9 @@ Outputs:
   CertificateArn:
     Description: Certificate used by this distribution
     Value: !Ref CertificateArn
+  ArticleTableName:
+    Description: DynamoDB table that stores articles and projects
+    Value: !Ref ArticleTable
   EnquiryTableName:
     Description: DynamoDB table that stores enquiries
     Value: !Ref EnquiryTable

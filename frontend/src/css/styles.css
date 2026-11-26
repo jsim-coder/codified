@@ -370,6 +370,15 @@ textarea { min-height: 8rem; resize: vertical; }
   background: var(--card);
 }
 img.snap { border-style: solid; }
+.project-shots { margin-top: 2.2rem; }
+.project-shot {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 0.35rem;
+}
 .article-list { margin-top: 0.5rem; }
 .article-row {
   display: grid;

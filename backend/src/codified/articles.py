@@ -33,6 +33,32 @@ class Article:
     image: Path | None
 
 
+def load_article_sources(source: Path) -> list[dict]:
+    """Raw notes for the article store. The body is the text after the title."""
+    if not source.is_dir():
+        return []
+    records = []
+    for path in sorted(source.glob("*.md")):
+        published, slug = _date_and_slug(path)
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not lines or not lines[0].startswith("# "):
+            raise ValueError(f"{path.name} needs a title on the first line.")
+        title = lines[0][2:].strip()
+        if not title:
+            raise ValueError(f"{path.name} needs a title.")
+        image = _one_image(path.parent / slug, path.name)
+        records.append(
+            {
+                "slug": slug,
+                "title": title,
+                "body": "\n".join(lines[1:]).strip(),
+                "created_at": f"{published.isoformat()}T00:00:00Z",
+                "image": image,
+            }
+        )
+    return records
+
+
 def load_articles(source: Path) -> list[Article]:
     if not source.is_dir():
         return []
