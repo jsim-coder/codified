@@ -520,6 +520,11 @@ Resources:
 
   EnquiryStage:
     Type: AWS::ApiGatewayV2::Stage
+    DependsOn:
+      - PostListRoute
+      - PostReadRoute
+      - ProjectListRoute
+      - ProjectReadRoute
     Properties:
       ApiId: !Ref EnquiryHttpApi
       StageName: $default
