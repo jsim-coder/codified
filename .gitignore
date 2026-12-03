@@ -17,6 +17,9 @@ venv/
 secrets/
 .local/
 
+# Gemini reviews downloaded by scripts/code-review.ps1 and scripts/design-review.ps1
+reviews/*.md
+
 # IDE and operating system
 .vscode/
 .idea/

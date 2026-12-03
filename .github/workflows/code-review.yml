@@ -21,6 +21,7 @@ on:
 permissions:
   contents: read
   pull-requests: write
+  actions: write
 
 concurrency:
   group: code-review-${{ github.event.pull_request.number || github.ref }}
@@ -29,10 +30,10 @@ concurrency:
 jobs:
   review:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@1b19dacfb908dd60a84a57522246f9702542df91
+    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@7735fb544927ff0a82f88a7f84ef199b847e3d8b
     with:
       language: python, static frontend, AWS CloudFormation
-      workflows-ref: 1b19dacfb908dd60a84a57522246f9702542df91
+      workflows-ref: 7735fb544927ff0a82f88a7f84ef199b847e3d8b
       scope: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'diff' }}
       base: ${{ github.event_name == 'workflow_dispatch' && inputs.base || '' }}
     secrets:
