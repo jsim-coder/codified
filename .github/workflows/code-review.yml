@@ -3,8 +3,16 @@ name: Code review
 on:
   workflow_dispatch:
     inputs:
+      scope:
+        description: "diff reviews the latest commit. design reviews the whole repository."
+        required: true
+        type: choice
+        options:
+          - diff
+          - design
+        default: diff
       base:
-        description: "Compare against this ref. Leave empty to review the latest commit."
+        description: "Diff reviews only. Compare against this ref. Leave empty to review the latest commit."
         required: false
         type: string
   pull_request:
@@ -21,10 +29,11 @@ concurrency:
 jobs:
   review:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
-    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@2e70518adfafbabc537d7cbc01a26fdf17287eba
+    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@1b19dacfb908dd60a84a57522246f9702542df91
     with:
       language: python, static frontend, AWS CloudFormation
-      workflows-ref: 2e70518adfafbabc537d7cbc01a26fdf17287eba
+      workflows-ref: 1b19dacfb908dd60a84a57522246f9702542df91
+      scope: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'diff' }}
       base: ${{ github.event_name == 'workflow_dispatch' && inputs.base || '' }}
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
