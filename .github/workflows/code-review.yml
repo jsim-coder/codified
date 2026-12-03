@@ -18,5 +18,6 @@ jobs:
     uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@gemini-review
     with:
       language: python, static frontend, AWS CloudFormation
+      workflows-ref: gemini-review
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
