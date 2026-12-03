@@ -16,9 +16,9 @@ jobs:
   review:
     # workflows-ref selects the rubric revision in jsim-coder/github-workflows.
     if: github.event.pull_request.draft == false
-    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@gemini-review
+    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@f7853cac8cf71077489ab7c422a29ec8ea79a349
     with:
       language: python, static frontend, AWS CloudFormation
-      workflows-ref: gemini-review
+      workflows-ref: f7853cac8cf71077489ab7c422a29ec8ea79a349
     secrets:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
