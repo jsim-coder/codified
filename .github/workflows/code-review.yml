@@ -1,0 +1,22 @@
+name: Code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@gemini-review
+    with:
+      language: python, static frontend, AWS CloudFormation
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
