@@ -1,0 +1,30 @@
+name: Code review
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: "Compare against this ref. Leave empty to review the latest commit."
+        required: false
+        type: string
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: code-review-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
+    uses: jsim-coder/github-workflows/.github/workflows/code-review.yml@2e70518adfafbabc537d7cbc01a26fdf17287eba
+    with:
+      language: python, static frontend, AWS CloudFormation
+      workflows-ref: 2e70518adfafbabc537d7cbc01a26fdf17287eba
+      base: ${{ github.event_name == 'workflow_dispatch' && inputs.base || '' }}
+    secrets:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
