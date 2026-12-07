@@ -70,14 +70,26 @@
     return token;
   }
 
-  function showList(enquiries, more) {
+  var olderBriefs = document.getElementById("enquiry-older");
+  if (olderBriefs) {
+    olderBriefs.addEventListener("click", function () {
+      loadList(currentToken, olderBriefs.dataset.cursor, true);
+    });
+  }
+
+  function showList(enquiries, next, append) {
     var body = document.getElementById("enquiry-rows");
     var table = document.getElementById("enquiry-table");
     var empty = document.getElementById("enquiry-empty");
-    body.replaceChildren();
-    if (!enquiries.length) {
+    if (!append) {
+      body.replaceChildren();
+    }
+    if (!append && !enquiries.length) {
       empty.hidden = false;
       table.hidden = true;
+      if (olderBriefs) {
+        olderBriefs.hidden = true;
+      }
       return;
     }
     empty.hidden = true;
@@ -155,8 +167,11 @@
       detail.appendChild(notesCell);
       body.appendChild(detail);
     });
-    if (more) {
-      say("Showing the latest 100.");
+    if (olderBriefs) {
+      olderBriefs.hidden = !next;
+      if (next) {
+        olderBriefs.dataset.cursor = next;
+      }
     }
   }
 
@@ -217,13 +232,17 @@
       });
   }
 
-  function loadList(token) {
+  function loadList(token, cursor, append) {
     currentToken = token || "";
     var headers = { accept: "application/json" };
     if (token) {
       headers.authorization = "Bearer " + token;
     }
-    return fetch("/api/enquiries", { headers: headers }).then(function (response) {
+    var url = "/api/enquiries";
+    if (cursor) {
+      url += "?cursor=" + encodeURIComponent(cursor);
+    }
+    return fetch(url, { headers: headers }).then(function (response) {
       if (response.status === 401) {
         sessionStorage.removeItem(TOKEN_KEY);
         throw new Error("signin");
@@ -233,29 +252,86 @@
       }
       return response.json();
     }).then(function (payload) {
-      showList(payload.enquiries || [], Boolean(payload.more));
-      return loadPosts().then(function () {
-        return loadProjects();
-      });
+      showList(payload.enquiries || [], payload.next || "", Boolean(append));
+      if (append || !projectPanel) {
+        return null;
+      }
+      return loadProjects();
     });
   }
 
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   var editingSlug = "";
+  var draftPictures = [];
+  var iconAt = 0;
   var postPanel = document.getElementById("post-panel");
+  var postListView = document.getElementById("post-list-view");
+  var postEditor = document.getElementById("post-editor");
+  var postList = document.getElementById("post-list");
   var postForm = document.getElementById("post-form");
   var postStatus = document.getElementById("post-status");
-  var postList = document.getElementById("post-list");
+  var postListStatus = document.getElementById("post-list-status");
 
   function postSay(text) {
     if (postStatus) {
       postStatus.textContent = text;
     }
+    if (postListStatus) {
+      postListStatus.textContent = text;
+    }
+  }
+
+  function shownDate(iso) {
+    var parts = String(iso || "").slice(0, 10).split("-");
+    if (parts.length !== 3 || !MONTHS[Number(parts[1]) - 1]) {
+      return "";
+    }
+    return Number(parts[2]) + " " + MONTHS[Number(parts[1]) - 1] + " " + parts[0];
+  }
+
+  function safePostImage(value) {
+    if (typeof value !== "string" || value.indexOf("/media/posts/") !== 0 || value.indexOf("..") !== -1) {
+      return "";
+    }
+    var rest = value.slice("/media/posts/".length);
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:jpg|png|webp)$/.test(rest)) {
+      return value;
+    }
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*\/[0-9]{2}\.(?:jpg|png|webp)$/.test(rest)) {
+      return value;
+    }
+    return "";
+  }
+
+  function forgetDraft() {
+    draftPictures.forEach(function (picture) {
+      if (picture.file && picture.src.indexOf("blob:") === 0) {
+        URL.revokeObjectURL(picture.src);
+      }
+    });
+    draftPictures = [];
+    iconAt = 0;
+  }
+
+  function showArticleList() {
+    if (postEditor) {
+      postEditor.hidden = true;
+    }
+    if (postListView) {
+      postListView.hidden = false;
+    }
   }
 
   function clearPostForm() {
     editingSlug = "";
-    postForm.reset();
+    forgetDraft();
+    if (postForm) {
+      postForm.reset();
+    }
+    renderPictures();
     document.getElementById("post-submit").textContent = "Publish";
+    document.getElementById("post-heading").textContent = "New article";
+    document.getElementById("post-remove").hidden = true;
   }
 
   function loadPosts() {
@@ -263,7 +339,11 @@
       return Promise.resolve();
     }
     postPanel.hidden = false;
-    return fetch("/api/posts", { headers: { accept: "application/json" } }).then(function (response) {
+    var headers = { accept: "application/json" };
+    if (currentToken) {
+      headers.authorization = "Bearer " + currentToken;
+    }
+    return fetch("/api/admin/posts", { headers: headers }).then(function (response) {
       if (!response.ok) {
         throw new Error("posts");
       }
@@ -276,35 +356,121 @@
   }
 
   function showPosts(articles) {
+    if (!postList) {
+      return;
+    }
+    showArticleList();
     postList.replaceChildren();
+    if (!articles.length) {
+      postSay("Nothing is published yet.");
+    }
     articles.forEach(function (item) {
       if (!item || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.slug || "")) {
         return;
       }
-      var row = document.createElement("li");
-      var title = document.createElement("span");
+      var row = document.createElement("button");
+      row.type = "button";
+      row.className = "admin-article-row";
+      var thumb = document.createElement("span");
+      thumb.className = "admin-thumb";
+      var image = safePostImage(item.image);
+      if (image) {
+        var picture = document.createElement("img");
+        picture.alt = "";
+        picture.src = image;
+        thumb.appendChild(picture);
+      }
+      var copy = document.createElement("span");
+      var title = document.createElement("h2");
       title.textContent = item.title || item.slug;
-      var actions = document.createElement("span");
-      var edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "btn quiet";
-      edit.textContent = "Edit";
-      edit.addEventListener("click", function () {
+      var time = document.createElement("time");
+      time.dateTime = String(item.created_at || "").slice(0, 10);
+      time.textContent = shownDate(item.created_at);
+      var preview = document.createElement("p");
+      preview.textContent = item.standfirst || "";
+      copy.appendChild(title);
+      copy.appendChild(time);
+      copy.appendChild(preview);
+      row.appendChild(thumb);
+      row.appendChild(copy);
+      row.addEventListener("click", function () {
         startEdit(item.slug);
       });
-      var remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "btn quiet";
-      remove.textContent = "Remove";
-      remove.addEventListener("click", function () {
-        removePost(item.slug);
-      });
-      actions.appendChild(edit);
-      actions.appendChild(remove);
-      row.appendChild(title);
-      row.appendChild(actions);
       postList.appendChild(row);
     });
+  }
+
+  function openNewArticle() {
+    clearPostForm();
+    postSay("");
+    postListView.hidden = true;
+    postEditor.hidden = false;
+  }
+
+  function renderPictures() {
+    var box = document.getElementById("post-pictures");
+    if (!box) {
+      return;
+    }
+    box.replaceChildren();
+    draftPictures.forEach(function (picture, index) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = index === iconAt ? "picture-choice is-icon" : "picture-choice";
+      var image = document.createElement("img");
+      image.alt = "";
+      image.src = picture.src;
+      var caption = document.createElement("span");
+      caption.textContent = index === iconAt ? "Icon" : "";
+      var remove = document.createElement("span");
+      remove.className = "picture-remove";
+      remove.textContent = "Remove";
+      button.appendChild(image);
+      button.appendChild(caption);
+      button.appendChild(remove);
+      button.addEventListener("click", function (event) {
+        if (event.target === remove) {
+          if (picture.file && picture.src.indexOf("blob:") === 0) {
+            URL.revokeObjectURL(picture.src);
+          }
+          draftPictures.splice(index, 1);
+          if (iconAt >= draftPictures.length) {
+            iconAt = 0;
+          }
+          renderPictures();
+          return;
+        }
+        iconAt = index;
+        renderPictures();
+      });
+      box.appendChild(button);
+    });
+  }
+
+  function addDraftFiles(files) {
+    var room = 8 - draftPictures.length;
+    if (room <= 0) {
+      postSay("Use up to 8 pictures.");
+      return;
+    }
+    var chosen = Array.prototype.slice.call(files, 0, room);
+    if (files.length > room) {
+      postSay("Use up to 8 pictures.");
+    }
+    chosen.forEach(function (file) {
+      draftPictures.push({ src: URL.createObjectURL(file), key: "", file: file });
+    });
+    renderPictures();
+  }
+
+  function orderedPictures() {
+    if (!draftPictures.length) {
+      return [];
+    }
+    var icon = draftPictures[iconAt] || draftPictures[0];
+    return [icon].concat(draftPictures.filter(function (picture) {
+      return picture !== icon;
+    }));
   }
 
   function startEdit(slug) {
@@ -319,11 +485,24 @@
         postSay("That article was not found.");
         return;
       }
+      forgetDraft();
       editingSlug = slug;
+      var paths = item.images && item.images.length ? item.images : (item.image ? [item.image] : []);
+      paths.forEach(function (src) {
+        if (typeof src === "string" && src.indexOf("/media/posts/") === 0) {
+          draftPictures.push({ src: src, key: src.replace(/^\//, ""), file: null });
+        }
+      });
+      iconAt = 0;
       document.getElementById("post-title").value = item.title || "";
       document.getElementById("post-body").value = item.body || "";
       document.getElementById("post-submit").textContent = "Save";
-      postSay("Saving keeps the same address. Choose a picture only if you want to replace it.");
+      document.getElementById("post-heading").textContent = "Update article";
+      document.getElementById("post-remove").hidden = false;
+      renderPictures();
+      postSay("");
+      postListView.hidden = true;
+      postEditor.hidden = false;
     }).catch(function () {
       postSay("That article could not be opened.");
     });
@@ -348,33 +527,12 @@
       }
       if (editingSlug === slug) {
         clearPostForm();
+        showArticleList();
       }
       postSay("Removed.");
       return loadPosts();
     }).catch(function () {
       postSay("That article could not be removed.");
-    });
-  }
-
-  function picturePayload(file) {
-    return new Promise(function (resolve, reject) {
-      if (!file) {
-        resolve(null);
-        return;
-      }
-      var reader = new FileReader();
-      reader.onerror = function () {
-        reject(new Error("picture"));
-      };
-      reader.onload = function () {
-        var value = String(reader.result || "");
-        var marker = value.indexOf(",");
-        resolve({
-          content_type: file.type,
-          data: marker === -1 ? value : value.slice(marker + 1),
-        });
-      };
-      reader.readAsDataURL(file);
     });
   }
 
@@ -494,10 +652,65 @@
     });
   }
 
+  function storePicture(file, purpose) {
+    return new Promise(function (resolve, reject) {
+      if (!file) {
+        resolve("");
+        return;
+      }
+      var headers = { accept: "application/json", "content-type": "application/json" };
+      if (currentToken) {
+        headers.authorization = "Bearer " + currentToken;
+      }
+      fetch("/api/uploads", {
+        method: "POST",
+        headers: headers,
+        body: JSON.stringify({ purpose: purpose, content_type: file.type })
+      }).then(function (response) {
+        return response.json().then(function (ticket) {
+          if (!response.ok || !ticket || !ticket.key) {
+            reject(new Error("picture"));
+            return null;
+          }
+          if (ticket.upload_url) {
+            var form = new FormData();
+            var fields = ticket.fields || {};
+            Object.keys(fields).forEach(function (name) {
+              form.append(name, fields[name]);
+            });
+            form.append("file", file);
+            return fetch(ticket.upload_url, { method: "POST", body: form }).then(function (uploaded) {
+              if (!uploaded.ok) {
+                reject(new Error("picture"));
+                return null;
+              }
+              resolve(ticket.key);
+              return null;
+            });
+          }
+          return fetch(ticket.upload_path, {
+            method: "PUT",
+            headers: { "content-type": file.type },
+            body: file
+          }).then(function (uploaded) {
+            if (!uploaded.ok) {
+              reject(new Error("picture"));
+              return null;
+            }
+            resolve(ticket.key);
+            return null;
+          });
+        });
+      }).catch(function () {
+        reject(new Error("picture"));
+      });
+    });
+  }
+
   function picturesPayload(files) {
     var pending = [];
     for (var index = 0; index < files.length; index += 1) {
-      pending.push(picturePayload(files[index]));
+      pending.push(storePicture(files[index], "project"));
     }
     return Promise.all(pending);
   }
@@ -513,6 +726,7 @@
       button.disabled = true;
       var files = document.getElementById("project-images").files;
       picturesPayload(files).then(function (images) {
+        var keys = images.filter(Boolean);
         var payload = {
           title: document.getElementById("project-title").value,
           body: document.getElementById("project-body").value,
@@ -521,11 +735,11 @@
         if (editingProject) {
           payload.slug = editingProject;
           url = "/api/projects/update";
-          if (images.length) {
-            payload.images = images;
+          if (keys.length) {
+            payload.image_keys = keys;
           }
-        } else if (images.length) {
-          payload.images = images;
+        } else if (keys.length) {
+          payload.image_keys = keys;
         }
         var headers = { "content-type": "application/json", accept: "application/json" };
         if (currentToken) {
@@ -558,29 +772,43 @@
   }
 
   if (postForm) {
-    document.getElementById("post-clear").addEventListener("click", function () {
+    document.getElementById("post-new").addEventListener("click", function () {
+      openNewArticle();
+    });
+    document.getElementById("post-back").addEventListener("click", function () {
       clearPostForm();
+      showArticleList();
       postSay("");
+    });
+    document.getElementById("post-remove").addEventListener("click", function () {
+      if (editingSlug) {
+        removePost(editingSlug);
+      }
+    });
+    document.getElementById("post-images").addEventListener("change", function (event) {
+      addDraftFiles(event.target.files || []);
+      event.target.value = "";
     });
     postForm.addEventListener("submit", function (event) {
       event.preventDefault();
       var button = document.getElementById("post-submit");
       button.disabled = true;
-      var file = document.getElementById("post-image").files[0];
-      picturePayload(file).then(function (image) {
+      var chosen = orderedPictures();
+      Promise.all(chosen.map(function (picture) {
+        if (picture.file) {
+          return storePicture(picture.file, "post");
+        }
+        return Promise.resolve(picture.key);
+      })).then(function (keys) {
         var payload = {
           title: document.getElementById("post-title").value,
           body: document.getElementById("post-body").value,
+          image_keys: keys.filter(Boolean),
         };
         var url = "/api/posts";
         if (editingSlug) {
           payload.slug = editingSlug;
           url = "/api/posts/update";
-          if (image) {
-            payload.image = image;
-          }
-        } else if (image) {
-          payload.image = image;
         }
         var headers = { "content-type": "application/json", accept: "application/json" };
         if (currentToken) {
@@ -601,8 +829,9 @@
             postSay(payload.message || "That article could not be saved.");
             return null;
           }
-          postSay(editingSlug ? "Saved." : "Published.");
+          postSay(editingSlug ? "Saved. The public page can take a minute to show it." : "Published. The public page can take a minute to show it.");
           clearPostForm();
+          showArticleList();
           return loadPosts();
         });
       }).catch(function () {
@@ -623,7 +852,7 @@
       projectPanel.hidden = true;
     }
     if (location.search) {
-      history.replaceState({}, "", "admin.html");
+      history.replaceState({}, "", location.pathname);
     }
     if (message) {
       say(message);
@@ -751,6 +980,11 @@
   }
 
   function startSignIn() {
+    if (postPanel && !document.getElementById("enquiry-rows")) {
+      sessionStorage.setItem("codified_admin_return", "articles");
+    } else {
+      sessionStorage.removeItem("codified_admin_return");
+    }
     beginHosted("/oauth2/authorize");
   }
 
@@ -796,6 +1030,11 @@
       }
       clearRetry();
       sessionStorage.setItem(TOKEN_KEY, payload.id_token);
+      if (sessionStorage.getItem("codified_admin_return") === "articles") {
+        sessionStorage.removeItem("codified_admin_return");
+        location.assign("/admin-articles.html");
+        return null;
+      }
       history.replaceState({}, "", "admin.html");
       signOut.hidden = false;
       signIn.hidden = true;
@@ -842,10 +1081,20 @@
     return;
   }
 
+  function openPage(token) {
+    if (document.getElementById("enquiry-rows")) {
+      return loadList(token);
+    }
+    currentToken = token || "";
+    if (postPanel) {
+      return loadPosts();
+    }
+    return Promise.resolve();
+  }
+
   if (isLocal()) {
-    say("This computer is showing briefs saved on this computer. The live site asks you to sign in.");
-    loadList("").catch(function () {
-      say("The brief list could not be loaded.");
+    openPage("").catch(function () {
+      say("The list could not be loaded.");
     });
     return;
   }
@@ -853,8 +1102,8 @@
   var token = storedToken();
   if (token) {
     signOut.hidden = false;
-    loadList(token).catch(function (error) {
-      showSignedOut(error.message === "signin" ? "Sign in to view briefs." : "The brief list could not be loaded.");
+    openPage(token).catch(function (error) {
+      showSignedOut(error.message === "signin" ? "Sign in to view briefs." : "The list could not be loaded.");
     });
     return;
   }

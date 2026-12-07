@@ -22,16 +22,15 @@ try:
         MAX_BODY_BYTES,
         accept_enquiry,
         accept_update,
-        acknowledgement_subject,
-        acknowledgement_text,
         alert_text,
-        visitor_address,
         browser_page,
         describe_enquiry,
+        enquiry_cursor,
         next_enquiry_state,
         parse_body,
     )
     from posts import (
+        MAX_IMAGE_BYTES,
         MAX_REQUEST_BYTES,
         PARTITION,
         SLUG_INDEX,
@@ -39,8 +38,15 @@ try:
         accept_delete,
         accept_new,
         accept_update as accept_post_update,
+        accept_upload,
         article_view,
+        claim_incoming,
+        fresh_picture_key,
         image_key,
+        is_incoming_picture,
+        owns_picture,
+        picture_request,
+        stored_picture_keys,
         summary_view,
     )
     from project_posts import (  # type: ignore
@@ -64,16 +70,15 @@ except ImportError:
         MAX_BODY_BYTES,
         accept_enquiry,
         accept_update,
-        acknowledgement_subject,
-        acknowledgement_text,
         alert_text,
-        visitor_address,
         browser_page,
         describe_enquiry,
+        enquiry_cursor,
         next_enquiry_state,
         parse_body,
     )
     from codified.posts import (
+        MAX_IMAGE_BYTES,
         MAX_REQUEST_BYTES,
         PARTITION,
         SLUG_INDEX,
@@ -81,8 +86,15 @@ except ImportError:
         accept_delete,
         accept_new,
         accept_update as accept_post_update,
+        accept_upload,
         article_view,
+        claim_incoming,
+        fresh_picture_key,
         image_key,
+        is_incoming_picture,
+        owns_picture,
+        picture_request,
+        stored_picture_keys,
         summary_view,
     )
     from codified.project_posts import (
@@ -115,7 +127,9 @@ def handler(event, context):  # noqa: ANN001 - Lambda signature
 
 def handle(event, table=None, mailer=None, now=None, posts=None, images=None):  # noqa: ANN001 - injected fakes in tests
     path = _path(event).rstrip("/")
-    if path == "/api/posts" or path.startswith("/api/posts/"):
+    if path == "/api/uploads":
+        return _create_upload(event, images)
+    if path == "/api/posts" or path.startswith("/api/posts/") or path == "/api/admin/posts":
         return _posts(event, path, posts, images, now)
     if path == "/api/projects" or path.startswith("/api/projects/"):
         return _projects(event, path, posts, images, now)
@@ -150,6 +164,23 @@ def handle(event, table=None, mailer=None, now=None, posts=None, images=None):  
     return _response(201, SUCCESS_MESSAGE, html)
 
 
+def _create_upload(event, images) -> dict[str, object]:  # noqa: ANN001
+    if not _is_admin(event):
+        return _json(401, {"message": POST_UNAUTHORISED})
+    raw = _raw_body(event)
+    if len(raw.encode("utf-8")) > MAX_BODY_BYTES:
+        return _json(413, {"message": "That picture could not be read."})
+    try:
+        payload = json.loads(raw) if raw else {}
+        ticket = accept_upload(payload)
+    except (json.JSONDecodeError, PostRejected) as error:
+        message = error.message if isinstance(error, PostRejected) else "That picture could not be read."
+        return _json(400, {"message": message})
+    store = images if images is not None else _s3_images()
+    signed = store.presign(ticket["key"], ticket["content_type"])
+    return _json(200, {"key": ticket["key"], "upload_url": signed["url"], "fields": signed["fields"]})
+
+
 POST_UNAUTHORISED = "Sign in as an admin to post an article."
 POST_FAILED = "That article could not be saved."
 POST_MISSING = "That article was not found."
@@ -162,6 +193,8 @@ def _posts(event, path: str, posts, images, now) -> dict[str, object]:  # noqa: 
     method = _method(event)
     if path == "/api/posts" and method == "GET":
         return _list_posts(posts)
+    if path == "/api/admin/posts" and method == "GET":
+        return _list_posts_for_admin(event, posts)
     if path.startswith("/api/posts/") and method == "GET" and path.count("/") == 3:
         return _get_post(posts, path.rsplit("/", 1)[-1])
     if not _is_admin(event):
@@ -184,16 +217,35 @@ def _posts(event, path: str, posts, images, now) -> dict[str, object]:  # noqa: 
 
 def _list_posts(posts) -> dict[str, object]:  # noqa: ANN001
     try:
-        result = _query_posts(posts)
+        rows = _article_rows(posts)
     except ClientError as error:
         print(f"article list failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
+    return _public_json(200, {"articles": rows})
+
+
+def _list_posts_for_admin(event, posts) -> dict[str, object]:  # noqa: ANN001
+    """The same list, unread from the public cache, so a new article shows at once."""
+    if not _is_admin(event):
+        return _json(401, {"message": POST_UNAUTHORISED})
+    try:
+        rows = _article_rows(posts)
+    except ClientError as error:
+        print(f"article list failed code={_error_code(error)}")
+        return _json(500, {"message": POST_FAILED})
+    response = _json(200, {"articles": rows})
+    response["headers"]["cache-control"] = "private, no-store"
+    return response
+
+
+def _article_rows(posts) -> list[dict[str, str]]:  # noqa: ANN001
+    result = _query_posts(posts)
     rows = []
     for raw in result.get("Items", []):
         item = _string_item(raw)
         if item.get("slug") and item.get("title") and item.get("created_at"):
             rows.append(summary_view(item))
-    return _json(200, {"articles": rows})
+    return rows
 
 
 def _get_post(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
@@ -203,8 +255,8 @@ def _get_post(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
         print(f"article read failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
     if item is None:
-        return _json(200, {"article": None})
-    return _json(200, {"article": article_view(item)})
+        return _public_json(200, {"article": None})
+    return _public_json(200, {"article": article_view(item)})
 
 
 def _create_post(posts, images, payload, now) -> dict[str, object]:  # noqa: ANN001
@@ -214,49 +266,81 @@ def _create_post(posts, images, payload, now) -> dict[str, object]:  # noqa: ANN
         now = datetime.now(timezone.utc)
     try:
         record = accept_new(payload, now)
+        requested: list[str] | None = None
+        if "image_keys" in payload:
+            if "image" in payload or "image_key" in payload:
+                raise PostRejected("Send the pictures once.")
+            requested = picture_request(payload) or []
+        else:
+            _attach_incoming_image(images, payload, record)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
         if _item_by_slug(posts, record["slug"]) is not None:
             return _json(400, {"message": "An article already uses that title."})
-        key = _store_image(images, record)
-        _put_post(posts, record, key)
+        if requested is not None:
+            keys = _store_picture_set(images, record["slug"], requested, [])
+        else:
+            key = _store_image(images, record)
+            keys = [key] if key else []
+        _put_post(posts, record, keys)
+    except PostRejected as error:
+        return _json(400, {"message": error.message})
     except ClientError as error:
         print(f"article save failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
-    return _json(201, {"article": summary_view({**record, "image": key})})
+    return _json(201, {"article": summary_view(_shown_post(record, keys))})
 
 
 def _change_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
     try:
         change = accept_post_update(payload)
+        if "image_keys" in payload:
+            if "image" in payload or "image_key" in payload:
+                raise PostRejected("Send the pictures once.")
+            change["pictures"] = picture_request(payload) or []
+            change["replace_pictures"] = True
+        elif "image_key" in payload:
+            if "image" in payload:
+                raise PostRejected("Send the picture once.")
+            change["image"] = _claimed_incoming(images, payload.get("image_key"))
+            change["replace_image"] = True
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
         current = _post_by_slug(posts, change["slug"])
         if current is None:
             return _json(400, {"message": POST_MISSING})
-        key = current.get("image", "")
-        if change["replace_image"]:
-            _delete_image(images, key)
+        keys = _current_picture_keys(current)
+        if change.get("replace_pictures"):
+            keys = _store_picture_set(images, current["slug"], change["pictures"], keys)
+        elif change["replace_image"]:
+            for old in keys:
+                _delete_image(images, old)
             picture = change["image"]
             if picture is None:
-                key = ""
+                keys = []
             else:
-                key = _store_image(
-                    images,
-                    {
-                        "slug": current["slug"],
-                        "image_bytes": picture["data"],
-                        "image_ext": picture["extension"],
-                        "image_type": picture["content_type"],
-                    },
-                )
-        _put_post(posts, {**current, "title": change["title"], "body": change["body"]}, key)
+                keys = [
+                    _store_image(
+                        images,
+                        {
+                            "slug": current["slug"],
+                            "image_bytes": picture["data"],
+                            "image_ext": picture["extension"],
+                            "image_type": picture["content_type"],
+                            "incoming_key": picture.get("incoming_key", ""),
+                        },
+                    )
+                ]
+        saved = {**current, "title": change["title"], "body": change["body"]}
+        _put_post(posts, saved, keys)
+    except PostRejected as error:
+        return _json(400, {"message": error.message})
     except ClientError as error:
         print(f"article update failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
-    return _json(200, {"article": summary_view({**current, "title": change["title"], "body": change["body"], "image": key})})
+    return _json(200, {"article": summary_view(_shown_post(saved, keys))})
 
 
 def _delete_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
@@ -268,7 +352,8 @@ def _delete_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
         current = _post_by_slug(posts, slug)
         if current is None:
             return _json(200, {"ok": True})
-        _delete_image(images, current.get("image", ""))
+        for key in _current_picture_keys(current):
+            _delete_image(images, key)
         client = posts if posts is not None else _dynamodb_client()
         client.delete_item(
             TableName=os.environ["ARTICLE_TABLE"],
@@ -318,7 +403,7 @@ def _post_by_slug(posts, slug: str) -> dict[str, str] | None:  # noqa: ANN001
     return item
 
 
-def _put_post(posts, record: dict, key: str) -> None:  # noqa: ANN001
+def _put_post(posts, record: dict, keys: list[str]) -> None:  # noqa: ANN001
     client = posts if posts is not None else _dynamodb_client()
     item = {
         "pk": {"S": PARTITION},
@@ -327,9 +412,48 @@ def _put_post(posts, record: dict, key: str) -> None:  # noqa: ANN001
         "title": {"S": record["title"]},
         "body": {"S": record["body"]},
         "created_at": {"S": record["created_at"]},
-        "image": {"S": key},
+        "image": {"S": keys[0] if keys else ""},
+        "images": {"S": json.dumps(keys)},
     }
     client.put_item(TableName=os.environ["ARTICLE_TABLE"], Item=item)
+
+
+def _shown_post(record: dict, keys: list[str]) -> dict:
+    return {**record, "image": keys[0] if keys else "", "images": json.dumps(keys)}
+
+
+def _current_picture_keys(item: dict) -> list[str]:
+    keys = stored_picture_keys(item.get("images", ""))
+    if keys:
+        return keys
+    legacy = item.get("image", "")
+    if legacy and owns_picture(item.get("slug", ""), legacy):
+        return [legacy]
+    return []
+
+
+def _store_picture_set(images, slug: str, requested: list[str], current: list[str]) -> list[str]:  # noqa: ANN001
+    """Keep the requested order. The first key is the icon and the first image."""
+    store = images if images is not None else _s3_images()
+    taken = {key for key in requested if key in current and owns_picture(slug, key)}
+    final: list[str] = []
+    for key in requested:
+        if is_incoming_picture(key):
+            claimed = _claimed_incoming(images, key)
+            stored = fresh_picture_key(slug, claimed["extension"], taken)
+            taken.add(stored)
+            store.put(stored, claimed["data"], claimed["content_type"])
+            store.delete(claimed["incoming_key"])
+            final.append(stored)
+            continue
+        if key in current and owns_picture(slug, key):
+            final.append(key)
+            continue
+        raise PostRejected("That picture could not be read.")
+    for old in current:
+        if old not in final:
+            _delete_image(images, old)
+    return final
 
 
 def _store_image(images, record: dict) -> str:  # noqa: ANN001
@@ -338,6 +462,9 @@ def _store_image(images, record: dict) -> str:  # noqa: ANN001
     key = image_key(record["slug"], record["image_ext"])
     store = images if images is not None else _s3_images()
     store.put(key, record["image_bytes"], record["image_type"])
+    incoming = record.get("incoming_key") or ""
+    if incoming:
+        store.delete(incoming)
     return key
 
 
@@ -384,7 +511,7 @@ def _list_projects(posts) -> dict[str, object]:  # noqa: ANN001
         item = _string_item(raw)
         if item.get("slug") and item.get("title"):
             rows.append(project_summary(item))
-    return _json(200, {"projects": rows})
+    return _public_json(200, {"projects": rows})
 
 
 def _get_project(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
@@ -394,13 +521,14 @@ def _get_project(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
         print(f"project read failed code={_error_code(error)}")
         return _json(500, {"message": PROJECT_FAILED})
     if item is None:
-        return _json(200, {"project": None})
-    return _json(200, {"project": project_view(item)})
+        return _public_json(200, {"project": None})
+    return _public_json(200, {"project": project_view(item)})
 
 
 def _create_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
     try:
         draft = accept_project(payload, "0000")
+        _attach_incoming_snaps(images, payload, draft)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
@@ -420,6 +548,9 @@ def _create_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN00
 def _change_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
     try:
         change = accept_project_update(payload)
+        if "image_keys" in payload:
+            _attach_incoming_snaps(images, payload, change)
+            change["replace_images"] = True
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
@@ -502,6 +633,9 @@ def _store_snaps(images, slug: str, snaps: list[dict]) -> str:  # noqa: ANN001
     store = images if images is not None else _s3_images()
     for key, snap in zip(json.loads(encoded), snaps):
         store.put(key, snap["data"], snap["content_type"])
+        incoming = snap.get("incoming_key") or ""
+        if incoming:
+            store.delete(incoming)
     return encoded
 
 
@@ -513,8 +647,25 @@ class _S3Images:
     def put(self, key: str, body: bytes, content_type: str) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
 
+    def get(self, key: str) -> bytes:
+        response = self.client.get_object(Bucket=self.bucket, Key=key)
+        return response["Body"].read()
+
     def delete(self, key: str) -> None:
         self.client.delete_object(Bucket=self.bucket, Key=key)
+
+    def presign(self, key: str, content_type: str) -> dict[str, object]:
+        signed = self.client.generate_presigned_post(
+            Bucket=self.bucket,
+            Key=key,
+            Fields={"Content-Type": content_type},
+            Conditions=[
+                {"Content-Type": content_type},
+                ["content-length-range", 1, MAX_IMAGE_BYTES],
+            ],
+            ExpiresIn=60,
+        )
+        return {"url": signed["url"], "fields": signed["fields"]}
 
 
 def _s3_images() -> _S3Images:
@@ -529,8 +680,13 @@ def _s3_images() -> _S3Images:
 def _list_enquiries(event, table) -> dict[str, object]:  # noqa: ANN001 - injected fake in tests
     if not _is_admin(event):
         return _json(401, {"message": LIST_UNAUTHORISED})
+    parameters = event.get("queryStringParameters") or {}
     try:
-        result = _query_enquiries(table)
+        cursor = enquiry_cursor(parameters.get("cursor"))
+    except EnquiryRejected as error:
+        return _json(400, {"message": error.message})
+    try:
+        result = _query_enquiries(table, cursor)
     except ClientError as error:
         print(f"enquiry list failed code={_error_code(error)}")
         return _json(500, {"message": LIST_FAILED})
@@ -541,7 +697,9 @@ def _list_enquiries(event, table) -> dict[str, object]:  # noqa: ANN001 - inject
         if not all(item.get(key) for key in ("created_at", "name", "email")):
             continue
         rows.append(describe_enquiry(item))
-    return _json(200, {"enquiries": rows, "more": "LastEvaluatedKey" in result})
+    last = result.get("LastEvaluatedKey") or {}
+    nxt = last.get("sk", {}).get("S", "") if isinstance(last.get("sk"), dict) else ""
+    return _json(200, {"enquiries": rows, "more": bool(nxt), "next": nxt})
 
 
 def _update_enquiry(event, table, now) -> dict[str, object]:  # noqa: ANN001 - injected fakes in tests
@@ -605,15 +763,18 @@ def _write_enquiry_state(enquiry_id: str, stored: dict[str, str], table) -> None
     )
 
 
-def _query_enquiries(table):  # noqa: ANN001 - injected fake in tests
+def _query_enquiries(table, cursor: str):  # noqa: ANN001 - injected fake in tests
     client = table if table is not None else _dynamodb_client()
-    return client.query(
-        TableName=os.environ["ENQUIRY_TABLE"],
-        KeyConditionExpression="pk = :pk",
-        ExpressionAttributeValues={":pk": {"S": "ENQUIRY"}},
-        ScanIndexForward=False,
-        Limit=LIST_LIMIT,
-    )
+    arguments = {
+        "TableName": os.environ["ENQUIRY_TABLE"],
+        "KeyConditionExpression": "pk = :pk",
+        "ExpressionAttributeValues": {":pk": {"S": "ENQUIRY"}},
+        "ScanIndexForward": False,
+        "Limit": LIST_LIMIT,
+    }
+    if cursor:
+        arguments["ExclusiveStartKey"] = {"pk": {"S": "ENQUIRY"}, "sk": {"S": cursor}}
+    return client.query(**arguments)
 
 
 def _is_admin(event) -> bool:
@@ -683,21 +844,6 @@ def _send_alert(enquiry: dict[str, str], mailer) -> None:
             )
         except ClientError as error:
             print(f"enquiry alert failed code={_error_code(error)}")
-    _send_acknowledgement(enquiry, source, client)
-
-
-def _send_acknowledgement(enquiry: dict[str, str], source: str, client) -> None:  # noqa: ANN001
-    try:
-        client.send_email(
-            Source=source,
-            Destination={"ToAddresses": [visitor_address(enquiry)]},
-            Message={
-                "Subject": {"Data": acknowledgement_subject(enquiry), "Charset": "UTF-8"},
-                "Body": {"Text": {"Data": acknowledgement_text(enquiry), "Charset": "UTF-8"}},
-            },
-        )
-    except ClientError as error:
-        print(f"enquiry acknowledgement failed code={_error_code(error)}")
 
 
 def _alert_addresses() -> list[str]:
@@ -729,6 +875,47 @@ def _json(status: int, payload: dict[str, object]) -> dict[str, object]:
         "headers": {"content-type": "application/json; charset=utf-8"},
         "body": json.dumps(payload),
     }
+
+
+def _public_json(status: int, payload: dict[str, object]) -> dict[str, object]:
+    response = _json(status, payload)
+    response["headers"]["cache-control"] = "public, max-age=60"
+    return response
+
+
+def _attach_incoming_image(images, payload: dict, record: dict) -> None:  # noqa: ANN001
+    if "image_key" not in payload:
+        return
+    if "image" in payload or "image_bytes" in record:
+        raise PostRejected("Send the picture once.")
+    claimed = _claimed_incoming(images, payload.get("image_key"))
+    record["image_bytes"] = claimed["data"]
+    record["image_type"] = claimed["content_type"]
+    record["image_ext"] = claimed["extension"]
+    record["incoming_key"] = claimed["incoming_key"]
+
+
+def _attach_incoming_snaps(images, payload: dict, target: dict) -> None:  # noqa: ANN001
+    if "image_keys" not in payload:
+        return
+    if payload.get("images"):
+        raise PostRejected("Send the pictures once.")
+    raw_keys = payload.get("image_keys")
+    if not isinstance(raw_keys, list) or len(raw_keys) > 8:
+        raise PostRejected("Use up to 8 pictures.")
+    target["images"] = [_claimed_incoming(images, key) for key in raw_keys]
+
+
+def _claimed_incoming(images, key: object) -> dict:  # noqa: ANN001
+    if not isinstance(key, str):
+        raise PostRejected("That picture could not be read.")
+    store = images if images is not None else _s3_images()
+    try:
+        data = store.get(key)
+    except ClientError as error:
+        print(f"picture read failed code={_error_code(error)}")
+        raise PostRejected("That picture could not be read.") from error
+    return claim_incoming(key, data)
 
 
 def _response(status: int, message: str, html: bool) -> dict[str, object]:

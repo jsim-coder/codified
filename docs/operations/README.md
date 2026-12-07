@@ -1,6 +1,6 @@
 # Operations
 
-Day-to-day publish steps are in [deploy.md](deploy.md).
+Day-to-day publish steps are in [deploy.md](deploy.md). Restoring a picture, a table item, or an admin authenticator is in [recovery.md](recovery.md).
 
 Local preview:
 

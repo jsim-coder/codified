@@ -18,6 +18,7 @@ from codified.enquiries import (
     acknowledgement_text,
     alert_text,
     describe_enquiry,
+    enquiry_cursor,
     next_enquiry_state,
     parse_body,
 )
@@ -125,7 +126,16 @@ class _Table:
     def query(self, **kwargs):  # noqa: ANN003 - boto shape
         assert kwargs["KeyConditionExpression"] == "pk = :pk"
         assert kwargs["ScanIndexForward"] is False
-        return {"Items": self.rows}
+        rows = sorted(self.rows, key=lambda row: row["sk"]["S"], reverse=True)
+        start = kwargs.get("ExclusiveStartKey") or {}
+        if start:
+            cursor = start["sk"]["S"]
+            rows = [row for row in rows if row["sk"]["S"] < cursor]
+        page = rows[: kwargs.get("Limit", len(rows))]
+        result = {"Items": page}
+        if page and len(rows) > len(page):
+            result["LastEvaluatedKey"] = {"pk": page[-1]["pk"], "sk": page[-1]["sk"]}
+        return result
 
 
 def _event(body: dict[str, str]) -> dict[str, object]:
@@ -244,10 +254,8 @@ def test_handler_emails_the_configured_inbox(monkeypatch: pytest.MonkeyPatch) ->
     assert mailer.calls[0]["Source"] == "James.Renouf@gmail.com"
     assert mailer.calls[0]["Destination"]["ToAddresses"] == ["James.Renouf@gmail.com"]
     assert mailer.calls[0]["Message"]["Subject"]["Data"] == "New Codified brief"
-    assert mailer.calls[1]["Destination"]["ToAddresses"] == ["avery@example.com"]
-    visitor = {"name": "Avery Chen", "email": "avery@example.com"}
-    assert mailer.calls[1]["Message"]["Subject"]["Data"] == acknowledgement_subject(visitor)
-    assert mailer.calls[1]["Message"]["Body"]["Text"]["Data"] == acknowledgement_text(visitor)
+    assert len(mailer.calls) == 1
+    assert all("avery@example.com" not in call["Destination"]["ToAddresses"] for call in mailer.calls)
     assert "avery@example.com" not in response["body"] or json.loads(response["body"])["message"] == SUCCESS_MESSAGE
 
 
@@ -269,6 +277,39 @@ def test_acknowledgement_comes_from_the_template() -> None:
     text = acknowledgement_text(visitor)
     assert text.startswith("Thanks Avery {Chen}.")
     assert text.endswith("\n")
+
+
+def test_the_brief_list_pages_after_one_hundred(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENQUIRY_TABLE", "codified-enquiries")
+    table = _Table()
+    table.rows = [
+        {
+            "pk": {"S": "ENQUIRY"},
+            "sk": {"S": f"2026-11-20T01:{index // 60:02d}:{index % 60:02d}.000000Z#{index:032x}"},
+            "created_at": {"S": "2026-11-20T01:00:00Z"},
+            "name": {"S": "Avery"},
+            "email": {"S": "avery@example.com"},
+        }
+        for index in range(101)
+    ]
+    event = {
+        "requestContext": {
+            "http": {"method": "GET", "path": "/api/enquiries"},
+            "authorizer": {"jwt": {"claims": {"cognito:groups": "admin"}}},
+        }
+    }
+    first = enquiry_handler.handle(event, table=table)
+    assert first["statusCode"] == 200
+    page = json.loads(first["body"])
+    assert len(page["enquiries"]) == 100
+    assert page["more"] is True
+    assert enquiry_cursor(page["next"]) == page["next"]
+    event["queryStringParameters"] = {"cursor": page["next"]}
+    second = enquiry_handler.handle(event, table=table)
+    assert len(json.loads(second["body"])["enquiries"]) == 1
+    event["queryStringParameters"] = {"cursor": "not-a-brief"}
+    refused = enquiry_handler.handle(event, table=table)
+    assert refused["statusCode"] == 400
 
 
 def test_honeypot_does_not_send_an_alert(monkeypatch: pytest.MonkeyPatch) -> None:

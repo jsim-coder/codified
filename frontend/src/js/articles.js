@@ -26,7 +26,34 @@
     if (typeof value !== "string" || value.indexOf("/media/posts/") !== 0 || value.indexOf("..") !== -1) {
       return "";
     }
-    return value;
+    var rest = value.slice("/media/posts/".length);
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*\.(?:jpg|png|webp)$/.test(rest)) {
+      return value;
+    }
+    if (/^[a-z0-9]+(?:-[a-z0-9]+)*\/[0-9]{2}\.(?:jpg|png|webp)$/.test(rest)) {
+      return value;
+    }
+    return "";
+  }
+
+  function articleImages(item) {
+    var raw = item && Array.isArray(item.images) && item.images.length ? item.images : [item && item.image];
+    var images = [];
+    raw.forEach(function (value) {
+      var image = safeImage(value);
+      if (image && images.indexOf(image) === -1) {
+        images.push(image);
+      }
+    });
+    return images;
+  }
+
+  function figure(src, className) {
+    var picture = document.createElement("img");
+    picture.className = className;
+    picture.alt = "";
+    picture.src = src;
+    return picture;
   }
 
   function slugFromPath() {
@@ -176,18 +203,22 @@
     articleNode.appendChild(kicker);
     articleNode.appendChild(title);
     articleNode.appendChild(time);
-    var image = safeImage(item.image);
-    if (image) {
-      var picture = document.createElement("img");
-      picture.className = "article-figure";
-      picture.alt = "";
-      picture.src = image;
-      articleNode.appendChild(picture);
+    var images = articleImages(item);
+    if (images.length) {
+      articleNode.appendChild(figure(images[0], "article-figure"));
     }
     var body = document.createElement("div");
     body.className = "article-body";
     addBlocks(body, item.blocks);
     articleNode.appendChild(body);
+    if (images.length > 1) {
+      var more = document.createElement("div");
+      more.className = "article-more";
+      images.slice(1).forEach(function (src) {
+        more.appendChild(figure(src, "article-figure"));
+      });
+      articleNode.appendChild(more);
+    }
     var back = document.createElement("a");
     back.className = "btn";
     back.href = "/articles.html";

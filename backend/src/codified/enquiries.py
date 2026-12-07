@@ -124,6 +124,15 @@ def describe_enquiry(enquiry: dict[str, str]) -> dict[str, object]:
     }
 
 
+def enquiry_cursor(value: object) -> str:
+    """The admin list continues after this brief id. Blank starts at the newest."""
+    if value is None or value == "":
+        return ""
+    if not isinstance(value, str) or not ENQUIRY_ID_RE.match(value):
+        raise EnquiryRejected("That page of briefs could not be read.")
+    return value
+
+
 def accept_update(raw: str) -> dict[str, str]:
     """Validate an admin note or status change. Does not read the stored brief."""
     try:

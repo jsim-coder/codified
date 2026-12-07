@@ -9,7 +9,7 @@ CONTENT_SECURITY_POLICY = (
     "style-src 'self' https://fonts.googleapis.com; "
     "font-src https://fonts.gstatic.com; "
     "script-src 'self'; "
-    "connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com; "
+    "connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.s3.ap-southeast-2.amazonaws.com; "
     "object-src 'none'; "
     "upgrade-insecure-requests"
 )

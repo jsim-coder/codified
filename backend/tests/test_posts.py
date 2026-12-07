@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 from botocore.exceptions import ClientError
 
-from codified.posts import PostRejected, accept_new, article_view, slug_for, summary_view
+from codified.posts import (
+    PostRejected,
+    accept_new,
+    accept_upload,
+    article_view,
+    claim_incoming,
+    slug_for,
+    summary_view,
+)
 from codified.prose import document_blocks
 
 REPO = Path(__file__).resolve().parents[2]
@@ -54,8 +62,16 @@ class _Images:
     def put(self, key: str, body: bytes, content_type: str) -> None:
         self.objects[key] = (body, content_type)
 
+    def get(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return self.objects[key][0]
+
     def delete(self, key: str) -> None:
         self.objects.pop(key, None)
+
+    def presign(self, key: str, content_type: str) -> dict[str, object]:
+        return {"url": f"https://example.invalid/{key}", "fields": {"Content-Type": content_type, "key": key}}
 
 
 def _admin(method: str, path: str, body: dict | None = None) -> dict:
@@ -82,6 +98,37 @@ def _picture() -> dict[str, str]:
 @pytest.fixture(autouse=True)
 def article_table(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ARTICLE_TABLE", "codified-articles")
+
+
+def test_an_admin_uploads_a_picture_before_the_article_is_saved() -> None:
+    images = _Images()
+    denied = enquiry_handler.handle(
+        {"requestContext": {"http": {"method": "POST", "path": "/api/uploads"}}, "body": "{}"},
+        images=images,
+    )
+    assert denied["statusCode"] == 401
+    ticket = enquiry_handler.handle(
+        _admin("POST", "/api/uploads", {"purpose": "post", "content_type": "image/png"}),
+        images=images,
+    )
+    assert ticket["statusCode"] == 200
+    body = json.loads(ticket["body"])
+    assert body["key"].startswith("media/incoming/")
+    assert body["fields"]["Content-Type"] == "image/png"
+    images.put(body["key"], PNG, "image/png")
+    created = enquiry_handler.handle(
+        _admin("POST", "/api/posts", {"title": "Uploaded", "body": "The text.", "image_key": body["key"]}),
+        posts=_Posts(),
+        images=images,
+        now=NOW,
+    )
+    assert created["statusCode"] == 201
+    assert "media/posts/uploaded.png" in images.objects
+    assert body["key"] not in images.objects
+    with pytest.raises(PostRejected):
+        claim_incoming(body["key"], b"not a png")
+    with pytest.raises(PostRejected):
+        accept_upload({"purpose": "post", "content_type": "image/gif"})
 
 
 def test_a_post_is_a_title_text_and_optional_picture() -> None:
@@ -124,6 +171,7 @@ def test_the_public_can_read_and_only_an_admin_can_publish() -> None:
     assert created["statusCode"] == 201
     assert images.objects["media/posts/first-note.png"][0] == PNG
     listed = enquiry_handler.handle(_public("GET", "/api/posts"), posts=posts, images=images)
+    assert listed["headers"]["cache-control"] == "public, max-age=60"
     payload = json.loads(listed["body"])
     assert payload["articles"][0]["slug"] == "first-note"
     assert "Hello." not in listed["body"] or payload["articles"][0]["standfirst"] == "Hello."
@@ -187,3 +235,62 @@ def test_a_save_failure_does_not_echo_the_article(monkeypatch: pytest.MonkeyPatc
     assert response["statusCode"] == 500
     assert "Secret" not in response["body"]
     assert "ProvisionedThroughput" not in response["body"]
+
+
+def test_the_admin_article_list_is_not_the_public_cache() -> None:
+    denied = enquiry_handler.handle(_public("GET", "/api/admin/posts"), posts=_Posts())
+    assert denied["statusCode"] == 401
+    listed = enquiry_handler.handle(_admin("GET", "/api/admin/posts"), posts=_Posts())
+    assert listed["statusCode"] == 200
+    assert listed["headers"]["cache-control"] == "private, no-store"
+
+
+def test_extra_pictures_follow_the_text_and_the_chosen_one_is_the_icon() -> None:
+    posts = _Posts()
+    images = _Images()
+    first = _incoming(images)
+    second = _incoming(images)
+    created = enquiry_handler.handle(
+        _admin("POST", "/api/posts", {"title": "Two pictures", "body": "The text.", "image_keys": [first, second]}),
+        posts=posts,
+        images=images,
+        now=NOW,
+    )
+    assert created["statusCode"] == 201
+    stored = json.loads(posts.items[0]["images"]["S"])
+    assert stored[0].endswith("/01.png")
+    assert stored[1].endswith("/02.png")
+    assert posts.items[0]["image"]["S"] == stored[0]
+    one = json.loads(
+        enquiry_handler.handle(_public("GET", "/api/posts/two-pictures"), posts=posts, images=images)["body"]
+    )["article"]
+    assert one["image"] == "/" + stored[0]
+    assert one["images"] == ["/" + stored[0], "/" + stored[1]]
+    updated = enquiry_handler.handle(
+        _admin(
+            "POST",
+            "/api/posts/update",
+            {"slug": "two-pictures", "title": "Two pictures", "body": "The text.", "image_keys": [stored[1], stored[0]]},
+        ),
+        posts=posts,
+        images=images,
+    )
+    assert updated["statusCode"] == 200
+    assert json.loads(updated["body"])["article"]["image"] == "/" + stored[1]
+    too_many = enquiry_handler.handle(
+        _admin("POST", "/api/posts/update", {"slug": "two-pictures", "title": "Two pictures", "body": "The text.", "image_keys": [first] * 9}),
+        posts=posts,
+        images=images,
+    )
+    assert too_many["statusCode"] == 400
+
+
+def _incoming(images: _Images) -> str:
+    ticket = json.loads(
+        enquiry_handler.handle(
+            _admin("POST", "/api/uploads", {"purpose": "post", "content_type": "image/png"}),
+            images=images,
+        )["body"]
+    )
+    images.put(ticket["key"], PNG, "image/png")
+    return ticket["key"]

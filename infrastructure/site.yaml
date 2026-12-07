@@ -21,6 +21,13 @@ Parameters:
       - ideation
       - test
       - production
+  NamePrefix:
+    Type: String
+    Default: codified
+    AllowedPattern: "^codified(-[a-z0-9]+)?$"
+    Description: >
+      Prefix for resource names. codified is the live site. A test stack uses
+      another prefix, such as codified-test, and its own domain.
   CertificateArn:
     Type: String
     AllowedPattern: "^arn:aws:acm:us-east-1:[0-9]{12}:certificate/.+"
@@ -47,7 +54,30 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      BucketName: !Sub "codified-site-${AWS::AccountId}"
+      BucketName: !Sub "${NamePrefix}-site-${AWS::AccountId}"
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-noncurrent-versions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 1
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - "*"
+            AllowedMethods:
+              - GET
+              - HEAD
+              - POST
+              - PUT
+            AllowedOrigins:
+              - !Sub "https://${DomainName}"
+              - !Sub "https://www.${DomainName}"
+            MaxAge: 300
       PublicAccessBlockConfiguration:
         BlockPublicAcls: true
         IgnorePublicAcls: true
@@ -75,7 +105,7 @@ Resources:
     Type: AWS::CloudFront::OriginAccessControl
     Properties:
       OriginAccessControlConfig:
-        Name: !Sub "codified-${AWS::AccountId}"
+        Name: !Sub "${NamePrefix}-${AWS::AccountId}"
         Description: CloudFront read access to the private site bucket
         OriginAccessControlOriginType: s3
         SigningBehavior: always
@@ -85,7 +115,7 @@ Resources:
     Type: AWS::CloudFront::ResponseHeadersPolicy
     Properties:
       ResponseHeadersPolicyConfig:
-        Name: !Sub "codified-security-${AWS::AccountId}"
+        Name: !Sub "${NamePrefix}-security-${AWS::AccountId}"
         Comment: TLS and browser isolation headers for the public site
         SecurityHeadersConfig:
           StrictTransportSecurity:
@@ -102,7 +132,7 @@ Resources:
             ReferrerPolicy: strict-origin-when-cross-origin
             Override: true
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com; object-src 'none'; upgrade-insecure-requests"
+            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.s3.ap-southeast-2.amazonaws.com; object-src 'none'; upgrade-insecure-requests"
             Override: true
           XSSProtection:
             Protection: false
@@ -119,6 +149,25 @@ Resources:
             - Header: Cross-Origin-Resource-Policy
               Value: same-origin
               Override: true
+
+  ContentApiCachePolicy:
+    Type: AWS::CloudFront::CachePolicy
+    Properties:
+      CachePolicyConfig:
+        Name: !Sub "${NamePrefix}-content-reads-${AWS::AccountId}"
+        Comment: One minute cache for public article and project reads
+        DefaultTTL: 60
+        MaxTTL: 60
+        MinTTL: 0
+        ParametersInCacheKeyAndForwardedToOrigin:
+          EnableAcceptEncodingGzip: true
+          EnableAcceptEncodingBrotli: true
+          CookiesConfig:
+            CookieBehavior: none
+          HeadersConfig:
+            HeaderBehavior: none
+          QueryStringsConfig:
+            QueryStringBehavior: none
 
   Distribution:
     Type: AWS::CloudFront::Distribution
@@ -146,6 +195,42 @@ Resources:
               OriginSSLProtocols:
                 - TLSv1.2
         CacheBehaviors:
+          - PathPattern: /api/posts*
+            TargetOriginId: EnquiryApi
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            AllowedMethods:
+              - GET
+              - HEAD
+              - OPTIONS
+              - PUT
+              - PATCH
+              - POST
+              - DELETE
+            CachedMethods:
+              - GET
+              - HEAD
+            CachePolicyId: !Ref ContentApiCachePolicy
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
+          - PathPattern: /api/projects*
+            TargetOriginId: EnquiryApi
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            AllowedMethods:
+              - GET
+              - HEAD
+              - OPTIONS
+              - PUT
+              - PATCH
+              - POST
+              - DELETE
+            CachedMethods:
+              - GET
+              - HEAD
+            CachePolicyId: !Ref ContentApiCachePolicy
+            OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+            ResponseHeadersPolicyId: !Ref SecurityHeadersPolicy
           - PathPattern: /api/*
             TargetOriginId: EnquiryApi
             ViewerProtocolPolicy: redirect-to-https
@@ -227,6 +312,15 @@ Resources:
             Condition:
               StringEquals:
                 AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+          - Sid: DenyCloudFrontIncomingPictures
+            Effect: Deny
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource: !Sub "${SiteBucket.Arn}/media/incoming/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
 
   ApexAliasA:
     Type: AWS::Route53::RecordSet
@@ -277,7 +371,7 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      TableName: codified-enquiries
+      TableName: !Sub "${NamePrefix}-enquiries"
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: pk
@@ -292,7 +386,7 @@ Resources:
       SSESpecification:
         SSEEnabled: true
       PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: false
+        PointInTimeRecoveryEnabled: true
       Tags:
         - Key: Application
           Value: codified
@@ -308,7 +402,7 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
-      TableName: codified-articles
+      TableName: !Sub "${NamePrefix}-articles"
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions:
         - AttributeName: pk
@@ -332,7 +426,7 @@ Resources:
       SSESpecification:
         SSEEnabled: true
       PointInTimeRecoverySpecification:
-        PointInTimeRecoveryEnabled: false
+        PointInTimeRecoveryEnabled: true
       Tags:
         - Key: Application
           Value: codified
@@ -346,7 +440,7 @@ Resources:
   ArticleRewrite:
     Type: AWS::CloudFront::Function
     Properties:
-      Name: codified-article-rewrite
+      Name: !Sub "${NamePrefix}-article-rewrite"
       AutoPublish: true
       FunctionConfig:
         Comment: Serve the article and project pages for their public addresses
@@ -379,13 +473,13 @@ Resources:
   EnquiryLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
-      LogGroupName: /aws/lambda/codified-enquiry
+      LogGroupName: !Sub "/aws/lambda/${NamePrefix}-enquiry"
       RetentionInDays: 14
 
   EnquiryRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: codified-enquiry
+      RoleName: !Sub "${NamePrefix}-enquiry"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -419,9 +513,11 @@ Resources:
                   - !Sub "${ArticleTable.Arn}/index/by-slug"
               - Effect: Allow
                 Action:
+                  - s3:GetObject
                   - s3:PutObject
                   - s3:DeleteObject
                 Resource:
+                  - !Sub "${SiteBucket.Arn}/media/incoming/*"
                   - !Sub "${SiteBucket.Arn}/media/posts/*"
                   - !Sub "${SiteBucket.Arn}/media/projects/*"
 
@@ -440,14 +536,6 @@ Resources:
             Resource: !Sub
               - "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${FromAddress}"
               - FromAddress: !Select [0, !Split [",", !Ref NotifyEmail]]
-          # A visitor address is not an SES identity. SendEmail is also allowed
-          # to any recipient, and only when the From address is the configured sender.
-          - Effect: Allow
-            Action: ses:SendEmail
-            Resource: "*"
-            Condition:
-              StringEquals:
-                ses:FromAddress: !Select [0, !Split [",", !Ref NotifyEmail]]
           - !If
             - HasSecondNotifyEmail
             - Effect: Allow
@@ -469,7 +557,7 @@ Resources:
     Type: AWS::Lambda::Function
     DependsOn: EnquiryLogGroup
     Properties:
-      FunctionName: codified-enquiry
+      FunctionName: !Sub "${NamePrefix}-enquiry"
       Runtime: python3.12
       Architectures:
         - arm64
@@ -497,7 +585,7 @@ Resources:
   EnquiryHttpApi:
     Type: AWS::ApiGatewayV2::Api
     Properties:
-      Name: codified-enquiries
+      Name: !Sub "${NamePrefix}-enquiries"
       ProtocolType: HTTP
       Description: Accept website enquiry requests
 
@@ -522,9 +610,11 @@ Resources:
     Type: AWS::ApiGatewayV2::Stage
     DependsOn:
       - PostListRoute
+      - PostAdminListRoute
       - PostReadRoute
       - ProjectListRoute
       - ProjectReadRoute
+      - UploadRoute
     Properties:
       ApiId: !Ref EnquiryHttpApi
       StageName: $default
@@ -560,7 +650,7 @@ Resources:
   AdminUserPool:
     Type: AWS::Cognito::UserPool
     Properties:
-      UserPoolName: codified-admin
+      UserPoolName: !Sub "${NamePrefix}-admin"
       UsernameAttributes:
         - email
       AutoVerifiedAttributes:
@@ -590,7 +680,7 @@ Resources:
   AdminUserPoolClient:
     Type: AWS::Cognito::UserPoolClient
     Properties:
-      ClientName: codified-admin
+      ClientName: !Sub "${NamePrefix}-admin"
       UserPoolId: !Ref AdminUserPool
       GenerateSecret: false
       AllowedOAuthFlowsUserPoolClient: true
@@ -633,7 +723,7 @@ Resources:
   AdminUserPoolDomain:
     Type: AWS::Cognito::UserPoolDomain
     Properties:
-      Domain: !Sub "codified-${AWS::AccountId}"
+      Domain: !Sub "${NamePrefix}-${AWS::AccountId}"
       UserPoolId: !Ref AdminUserPool
       ManagedLoginVersion: 1
 
@@ -705,6 +795,15 @@ Resources:
       AuthorizationType: NONE
       Target: !Sub "integrations/${EnquiryIntegration}"
 
+  PostAdminListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/admin/posts"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
   PostReadRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
@@ -740,6 +839,26 @@ Resources:
       AuthorizerId: !Ref EnquiryAuthorizer
       Target: !Sub "integrations/${EnquiryIntegration}"
 
+  UploadRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/uploads"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  UploadPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/uploads"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
   EnquiryListPermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -759,6 +878,17 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub
         - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/enquiries/update"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  PostAdminListPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/admin/posts"
         - ApiId: !Ref EnquiryHttpApi
           Stage: $default
 

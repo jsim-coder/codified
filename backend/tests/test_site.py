@@ -350,14 +350,25 @@ def test_project_snaps_are_copied_from_the_brief_folder(tmp_path: Path) -> None:
 
 def test_admin_page_is_private_and_does_not_inject_html() -> None:
     page = (site_root() / "admin.html").read_text(encoding="utf-8")
+    articles = (site_root() / "admin-articles.html").read_text(encoding="utf-8")
     script = (site_root() / "js" / "admin.js").read_text(encoding="utf-8")
     config = (site_root() / "js" / "admin-config.js").read_text(encoding="utf-8")
     assert "noindex" in page
+    assert "noindex" in articles
     assert "Briefs" in page
+    assert 'href="/admin-articles.html">Articles</a>' in page
+    assert 'href="/admin.html">Briefs</a>' in articles
+    assert "New article" in articles
+    assert "post-form" not in page
+    assert "Names and email addresses" not in page
+    assert "Choose an article" not in articles
     assert "gmail" not in page
+    assert "gmail" not in articles
     assert "mailto:" not in page
+    assert "mailto:" not in articles
     assert "window.CODIFIED_ADMIN = null;" in config
     assert "textContent" in script
+    assert "admin-article-row" in script
     for banned in ("innerHTML", "eval(", "document.write", "new Function"):
         assert banned not in script
 
@@ -405,7 +416,13 @@ def test_template_is_private_https_and_low_cost() -> None:
     assert "dynamodb:UpdateItem" in template
     assert "dynamodb:Scan" not in template
     assert "ses:SendEmail" in template
-    assert "ses:FromAddress" in template
+    assert "ses:FromAddress" not in template
+    assert "PointInTimeRecoveryEnabled: true" in template
+    assert "VersioningConfiguration" in template
+    assert "ContentApiCachePolicy" in template
+    assert "DefaultTTL: 60" in template
+    assert "POST /api/uploads" in template
+    assert "s3:GetObject" in template
     assert "AWS::Cognito::UserPool" in template
     assert "GenerateSecret: false" in template
     assert 'MfaConfiguration: "ON"' in template
@@ -416,8 +433,9 @@ def test_template_is_private_https_and_low_cost() -> None:
     assert "POST /api/enquiries" in template
     assert "ThrottlingRateLimit: 2" in template
     assert "ThrottlingBurstLimit: 5" in template
-    assert "codified-enquiries" in template
-    assert "codified-articles" in template
+    assert "Default: codified" in template
+    assert "${NamePrefix}-enquiries" in template
+    assert "${NamePrefix}-articles" in template
     assert "GET /api/posts" in template
     assert "GET /api/projects" in template
     assert "media/posts/*" in template
@@ -425,9 +443,15 @@ def test_template_is_private_https_and_low_cost() -> None:
     assert "codified-articles" in POLICY.read_text(encoding="utf-8")
     assert "DenyCloudFrontLambdaPackages" in template
     assert "DeletionPolicy: Retain" in template
-    assert "codified-artifacts-" in deploy
+    assert 'NAME_PREFIX="${CODIFIED_NAME_PREFIX:-codified}"' in deploy
+    assert 'ARTIFACT_BUCKET="${NAME_PREFIX}-artifacts-${ACCOUNT}"' in deploy
     assert "previews" not in deploy
     assert "acknowledgement.txt" in deploy
+    assert "CODIFIED_ENVIRONMENT" in deploy
+    assert "CODIFIED_NAME_PREFIX" in deploy
+    assert "CODIFIED_STACK" in deploy
+    assert ".venv/Scripts/python.exe" in deploy
+    assert 'import sys' in deploy
 
 
 def test_github_deploy_has_no_long_lived_keys() -> None:
@@ -444,7 +468,13 @@ def test_github_deploy_has_no_long_lived_keys() -> None:
     assert "us-east-1:__ACCOUNT_ID__:stack/codified-certificate" in policy
     assert "arn:aws:iam::__ACCOUNT_ID__:role/codified-enquiry" in policy
     assert "lambda:CreateFunction" in policy
+    assert "lambda:DeleteFunction" not in policy
     assert "dynamodb:CreateTable" in policy
+    assert "dynamodb:DeleteTable" not in policy
+    assert "s3:DeleteBucket" not in policy
+    assert "iam:DeleteRole\"" not in policy.replace("iam:DeleteRolePolicy", "")
+    assert "needs: test" in workflow
+    assert "actions/checkout@11d5960a326750d5838078e36cf38b85af677262" in workflow
     assert "iam:PassRole" in policy
     assert "lambda.amazonaws.com" in policy
     assert "cognito-idp:CreateUserPool" in policy

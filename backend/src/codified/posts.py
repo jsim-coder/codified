@@ -1,14 +1,17 @@
-"""An article is a title, a piece of text, and one optional picture.
+"""An article is a title, a piece of text, and up to eight pictures.
 
-The public page reads these from DynamoDB. A picture is stored beside the
-site, under media/posts/, which deploy leaves in place. The browser builds
-the page from blocks, so the text is never inserted as HTML.
+The public page reads these from DynamoDB. Pictures are stored beside the
+site, under media/posts/, which deploy leaves in place. The first picture is
+the icon and the image at the top of the article. The rest sit under the text.
+The browser builds the page from blocks, so the text is never inserted as HTML.
 """
 
 from __future__ import annotations
 
 import base64
+import json
 import re
+import uuid
 from datetime import datetime, timezone
 
 try:
@@ -23,8 +26,12 @@ MAX_TITLE = 140
 MAX_BODY = 8_000
 MAX_IMAGE_BYTES = 2_000_000
 MAX_REQUEST_BYTES = 4_000_000
+MAX_PICTURES = 8
 _SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _IMAGE_KEY = re.compile(r"^media/posts/[a-z0-9]+(?:-[a-z0-9]+)*\.(?:jpg|png|webp)$")
+_NESTED_KEY = re.compile(r"^media/posts/[a-z0-9]+(?:-[a-z0-9]+)*/[0-9]{2}\.(?:jpg|png|webp)$")
+_INCOMING = re.compile(r"^media/incoming/[0-9a-f]{32}\.(?:jpg|png|webp)$")
+UPLOAD_SECONDS = 60
 _IMAGE_TYPES = {
     "image/jpeg": (".jpg", lambda data: data.startswith(b"\xff\xd8\xff")),
     "image/png": (".png", lambda data: data.startswith(b"\x89PNG\r\n\x1a\n")),
@@ -91,12 +98,13 @@ def standfirst_text(body: str) -> str:
 
 
 def summary_view(item: dict[str, str]) -> dict[str, str]:
+    paths = picture_paths(item)
     return {
         "slug": item.get("slug", ""),
         "title": item.get("title", ""),
         "created_at": item.get("created_at", ""),
         "standfirst": standfirst_text(item.get("body", "")),
-        "image": image_path(item.get("image", "")),
+        "image": paths[0] if paths else "",
     }
 
 
@@ -104,13 +112,72 @@ def article_view(item: dict[str, str]) -> dict[str, object]:
     shown = summary_view(item)
     shown["body"] = item.get("body", "")
     shown["blocks"] = document_blocks(item.get("body", "").splitlines())
+    shown["images"] = picture_paths(item)
     return shown
 
 
 def image_path(key: str) -> str:
-    if _IMAGE_KEY.match(key or ""):
+    if _IMAGE_KEY.match(key or "") or _NESTED_KEY.match(key or ""):
         return f"/{key}"
     return ""
+
+
+def picture_paths(item: dict) -> list[str]:
+    """Public paths, icon first. A stored list wins. An older single key still works."""
+    keys = stored_picture_keys(str(item.get("images") or ""))
+    if not keys:
+        legacy = str(item.get("image") or "")
+        if image_path(legacy):
+            keys = [legacy]
+    return [f"/{key}" for key in keys]
+
+
+def stored_picture_keys(value: str) -> list[str]:
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [key for key in parsed if isinstance(key, str) and image_path(key)]
+
+
+def is_incoming_picture(key: str) -> bool:
+    return bool(_INCOMING.match(key))
+
+
+def picture_request(payload: dict) -> list[str] | None:
+    """The ordered picture keys, when the caller sent image_keys. None means leave them."""
+    if "image_keys" not in payload:
+        return None
+    raw = payload.get("image_keys")
+    if not isinstance(raw, list) or len(raw) > MAX_PICTURES:
+        raise PostRejected("Use up to 8 pictures.")
+    keys: list[str] = []
+    for key in raw:
+        if not isinstance(key, str) or not key:
+            raise PostRejected("That picture could not be read.")
+        keys.append(key)
+    return keys
+
+
+def owns_picture(slug: str, key: str) -> bool:
+    """True when the key is already stored for this article."""
+    if _NESTED_KEY.match(key):
+        return key.split("/")[2] == slug
+    if _IMAGE_KEY.match(key):
+        return key.split("/")[2].startswith(slug + ".")
+    return False
+
+
+def fresh_picture_key(slug: str, extension: str, taken: set[str]) -> str:
+    for number in range(1, MAX_PICTURES + 1):
+        key = f"{MEDIA_PREFIX}/{slug}/{number:02d}{extension}"
+        if key not in taken:
+            return key
+    raise PostRejected("Use up to 8 pictures.")
 
 
 def image_key(slug: str, extension: str) -> str:
@@ -148,6 +215,30 @@ def _fields(payload: object, image_required: bool) -> tuple[str, str, dict | Non
     if image_required and image is None:
         raise PostRejected("Choose a picture.")
     return title, body, image
+
+
+def accept_upload(payload: object) -> dict[str, str]:
+    """Name a picture the admin will upload directly, before the article or project is saved."""
+    if not isinstance(payload, dict):
+        raise PostRejected("That picture could not be read.")
+    if payload.get("purpose") not in {"post", "project"}:
+        raise PostRejected("Choose an article or a project picture.")
+    content_type = str(payload.get("content_type") or "").lower()
+    kind = _IMAGE_TYPES.get(content_type)
+    if kind is None:
+        raise PostRejected("Use a JPEG, PNG, or WebP picture.")
+    return {"key": f"media/incoming/{uuid.uuid4().hex}{kind[0]}", "content_type": content_type}
+
+
+def claim_incoming(key: str, data: bytes) -> dict:
+    """Check a picture that was uploaded to the incoming prefix."""
+    if not _INCOMING.match(key):
+        raise PostRejected("That picture could not be read.")
+    extension = key[key.rfind(".") :]
+    matched = next((item for item in _IMAGE_TYPES.items() if item[1][0] == extension), None)
+    if matched is None or not data or len(data) > MAX_IMAGE_BYTES or not matched[1][1](data):
+        raise PostRejected("Use a JPEG, PNG, or WebP picture under 2 MB.")
+    return {"content_type": matched[0], "data": data, "extension": extension, "incoming_key": key}
 
 
 def decode_image(value: object) -> dict | None:

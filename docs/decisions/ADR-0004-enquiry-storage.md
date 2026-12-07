@@ -12,7 +12,7 @@ An idle DynamoDB table on provisioned capacity still costs money. On-demand does
 ## Decision
 
 - `POST /api/enquiries` validates the brief in `codified.enquiries` and stores one item.
-- The table is `codified-enquiries`, on-demand, encrypted, with point-in-time recovery off. The partition key is `ENQUIRY`. The sort key is the UTC timestamp and a random id.
+- The table is `codified-enquiries`, on-demand, encrypted. Point-in-time recovery was off in this decision and is on from 4 December 2026. See [recovery.md](../operations/recovery.md). The partition key is `ENQUIRY`. The sort key is the UTC timestamp and a random id.
 - The function role may `dynamodb:PutItem` on that table and nothing else.
 - A non-empty honeypot field (`company_website`) returns the success message and stores nothing.
 - Do not send email in this release. Do not create an SES identity, a Cognito user pool, or an admin page.

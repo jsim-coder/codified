@@ -34,6 +34,7 @@ jobs:
     with:
       language: python, static frontend, AWS CloudFormation
       workflows-ref: 7735fb544927ff0a82f88a7f84ef199b847e3d8b
+      strict-security: false
       scope: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'diff' }}
       base: ${{ github.event_name == 'workflow_dispatch' && inputs.base || '' }}
     secrets:

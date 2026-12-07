@@ -26,6 +26,7 @@ Route 53 (existing zone)
 - Lambda packages are uploaded to a separate private bucket, `codified-artifacts-<account-id>`, so the first deploy does not need the site bucket to exist already. Packages in that bucket expire after 30 days.
 - The site bucket, the enquiry function, the HTTP API, and the table are in ap-southeast-2. The certificate is in us-east-1 because CloudFront only accepts custom-domain certificates from that region. CloudFront itself is global and Sydney is in the price class.
 - Visitors in Australia are served from CloudFront edge locations. `PriceClass_200` includes Australia.
+- `GET /api/posts` and `GET /api/projects`, including one slug, are cached at CloudFront for 60 seconds. Other `/api/*` requests are not cached.
 - `www` and the apex name share one distribution.
 - Missing site objects return the branded 404 page. S3 often answers 403 for a missing key when listing is denied, so both 403 and 404 are mapped to that page. The enquiry function returns 400, 413, 200, 201, or 500 so that mapping does not replace an API error with the 404 page.
 - The brochure is not rendered by Lambda. See [ADR-0002](../decisions/ADR-0002-static-cloudfront.md) and [ADR-0004](../decisions/ADR-0004-enquiry-storage.md).

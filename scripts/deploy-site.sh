@@ -8,9 +8,30 @@ cd "$ROOT"
 SITE_REGION="ap-southeast-2"
 CERTIFICATE_REGION="us-east-1"
 DOMAIN="${CODIFIED_DOMAIN:-codified.com.au}"
-STACK="codified-site"
-CERTIFICATE_STACK="codified-certificate"
+ENVIRONMENT="${CODIFIED_ENVIRONMENT:-ideation}"
+NAME_PREFIX="${CODIFIED_NAME_PREFIX:-codified}"
+STACK="${CODIFIED_STACK:-codified-site}"
+CERTIFICATE_STACK="${CODIFIED_CERTIFICATE_STACK:-codified-certificate}"
 NAME="${DOMAIN}."
+case "$ENVIRONMENT" in
+  ideation|test|production) ;;
+  *)
+    echo "CODIFIED_ENVIRONMENT must be ideation, test, or production."
+    exit 1
+    ;;
+esac
+if [[ ! "$NAME_PREFIX" =~ ^codified(-[a-z0-9]+)?$ ]]; then
+  echo "CODIFIED_NAME_PREFIX must be codified, or codified- followed by letters and numbers."
+  exit 1
+fi
+if [[ ! "$STACK" =~ ^codified-site(-[a-z0-9]+)?$ ]]; then
+  echo "CODIFIED_STACK must be codified-site, or codified-site- followed by letters and numbers."
+  exit 1
+fi
+if [[ ! "$CERTIFICATE_STACK" =~ ^codified-certificate(-[a-z0-9]+)?$ ]]; then
+  echo "CODIFIED_CERTIFICATE_STACK must be codified-certificate, or codified-certificate- followed by letters and numbers."
+  exit 1
+fi
 
 echo "Site bucket region is ${SITE_REGION}."
 echo "CloudFront certificate region is ${CERTIFICATE_REGION}. CloudFront only reads custom-domain certificates from that region."
@@ -20,16 +41,31 @@ if ! aws sts get-caller-identity --output text >/dev/null; then
   exit 1
 fi
 ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
-SITE_BUCKET_NAME="codified-site-${ACCOUNT}"
-ARTIFACT_BUCKET="codified-artifacts-${ACCOUNT}"
+SITE_BUCKET_NAME="${NAME_PREFIX}-site-${ACCOUNT}"
+ARTIFACT_BUCKET="${NAME_PREFIX}-artifacts-${ACCOUNT}"
 
 export NAME
-if command -v python3 >/dev/null 2>&1; then
-  PYTHON_BIN="python3"
-elif command -v python >/dev/null 2>&1; then
-  PYTHON_BIN="python"
-else
-  echo "Python is required to read the hosted zone id."
+# Prefer the project virtual environment. On Windows, python3 on PATH is often the Store alias, which exits 49.
+python_runs() {
+  "$1" -c "import sys" >/dev/null 2>&1
+}
+PYTHON_BIN=""
+for candidate in "$ROOT/.venv/Scripts/python.exe" "$ROOT/.venv/bin/python"; do
+  if [[ -f "$candidate" ]] && python_runs "$candidate"; then
+    PYTHON_BIN="$candidate"
+    break
+  fi
+done
+if [[ -z "$PYTHON_BIN" ]]; then
+  for candidate in python3 python py; do
+    if command -v "$candidate" >/dev/null 2>&1 && python_runs "$candidate"; then
+      PYTHON_BIN="$candidate"
+      break
+    fi
+  done
+fi
+if [[ -z "$PYTHON_BIN" ]]; then
+  echo "Python is required to read the hosted zone id. From the repository root, run scripts/run-local.ps1 once to create .venv."
   exit 1
 fi
 ZONE_ID="$("$PYTHON_BIN" -c 'import json, os, subprocess
@@ -42,13 +78,13 @@ if [[ -z "$ZONE_ID" || "$ZONE_ID" == "None" ]]; then
   exit 1
 fi
 
-TAGS=(Application=codified Environment=ideation Owner=codified CostAllocation=ideation)
+TAGS=(Application=codified Environment="${ENVIRONMENT}" Owner=codified CostAllocation=ideation)
 
 aws cloudformation deploy \
   --region "$CERTIFICATE_REGION" \
   --stack-name "$CERTIFICATE_STACK" \
   --template-file "$ROOT/infrastructure/certificate.yaml" \
-  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=ideation" \
+  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=${ENVIRONMENT}" \
   --tags "${TAGS[@]}" \
   --no-fail-on-empty-changeset
 
@@ -82,7 +118,7 @@ if ! aws s3api head-bucket --bucket "$ARTIFACT_BUCKET" --region "$SITE_REGION" >
     --lifecycle-configuration '{"Rules":[{"ID":"expire-packages","Status":"Enabled","Filter":{"Prefix":"lambda/"},"Expiration":{"Days":30}}]}'
   aws s3api put-bucket-tagging \
     --bucket "$ARTIFACT_BUCKET" \
-    --tagging 'TagSet=[{Key=Application,Value=codified},{Key=Environment,Value=ideation},{Key=Owner,Value=codified},{Key=CostAllocation,Value=ideation}]'
+    --tagging "TagSet=[{Key=Application,Value=codified},{Key=Environment,Value=${ENVIRONMENT}},{Key=Owner,Value=codified},{Key=CostAllocation,Value=ideation}]"
 fi
 
 BUILD="$ROOT/build/enquiry-lambda"
@@ -112,7 +148,7 @@ aws cloudformation deploy \
   --region "$SITE_REGION" \
   --stack-name "$STACK" \
   --template-file "$PACKAGED" \
-  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=ideation" "CertificateArn=${CERTIFICATE_ARN}" "${NOTIFY_OVERRIDE[@]}" \
+  --parameter-overrides "DomainName=${DOMAIN}" "HostedZoneId=${ZONE_ID}" "Environment=${ENVIRONMENT}" "NamePrefix=${NAME_PREFIX}" "CertificateArn=${CERTIFICATE_ARN}" "${NOTIFY_OVERRIDE[@]}" \
   --capabilities CAPABILITY_NAMED_IAM \
   --tags "${TAGS[@]}" \
   --no-fail-on-empty-changeset
@@ -130,7 +166,7 @@ DISTRIBUTION="$(output DistributionId)"
 SITE_URL="$(output SiteUrl)"
 
 case "$BUCKET" in
-  codified-site-*) ;;
+  "${NAME_PREFIX}-site-"*) ;;
   *)
     echo "Refusing to upload. Unexpected bucket name."
     exit 1
@@ -192,8 +228,9 @@ aws cognito-idp set-ui-customization \
   --css "file://${CSS_FILE}" \
   --image-file "fileb://${LOGO_FILE}"
 
-SITE_BUCKET="$SITE_BUCKET_NAME" ARTICLE_TABLE="codified-articles" "$PYTHON_BIN" "$ROOT/scripts/seed-posts.py"
-SITE_BUCKET="$SITE_BUCKET_NAME" ARTICLE_TABLE="codified-articles" "$PYTHON_BIN" "$ROOT/scripts/seed-projects.py"
+ARTICLE_TABLE="$(output ArticleTableName)"
+SITE_BUCKET="$SITE_BUCKET_NAME" ARTICLE_TABLE="$ARTICLE_TABLE" "$PYTHON_BIN" "$ROOT/scripts/seed-posts.py"
+SITE_BUCKET="$SITE_BUCKET_NAME" ARTICLE_TABLE="$ARTICLE_TABLE" "$PYTHON_BIN" "$ROOT/scripts/seed-projects.py"
 
 aws cloudfront create-invalidation \
   --distribution-id "$DISTRIBUTION" \

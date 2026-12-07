@@ -4,11 +4,11 @@ The site stack is `codified-site` in **ap-southeast-2**. That stack creates the 
 
 ## Cost
 
-While traffic is low, the bill should be the hosted zone you already pay for, plus a few cents of S3 and CloudFront after the free tier. ACM certificates are free. The enquiry table is on-demand, so an idle table is not charged for reads or writes. Lambda is charged per request after its free tier. The function is 256 MB and is not provisioned. Cognito has no charge for this size of user pool. SES charges for each alert after the free tier. WAF and NAT are not part of this stack. Each deploy sends one CloudFront invalidation. The first 1,000 invalidation paths in a month are free.
+While traffic is low, the bill should be the hosted zone you already pay for, plus a few cents of S3 and CloudFront after the free tier. ACM certificates are free. The enquiry table is on-demand, so an idle table is not charged for reads or writes. Point-in-time recovery follows the size of the two tables. Lambda is charged per request after its free tier. The function is 256 MB and is not provisioned. Cognito has no charge for this size of user pool. SES charges for each alert after the free tier. WAF and NAT are not part of this stack. Each deploy sends one CloudFront invalidation. The first 1,000 invalidation paths in a month are free.
 
 ## Where a brief goes
 
-Submit one enquiry with a clearly fake name and an email address you can open. Confirm the item in `codified-enquiries`, confirm the alert arrives at the configured inbox, and confirm the acknowledgement arrives. The wording of that acknowledgement is `backend/src/codified/acknowledgement.txt`. The partition key is `ENQUIRY`. Then delete that item. Open `/admin.html`, sign in, and confirm the same brief is listed. Cognito emails the admin a temporary password the first time the user pool is created. The form button returns to normal after the reply, whether the brief was saved or not.
+Submit one enquiry with a clearly fake name and an email address you can open. Confirm the item in `codified-enquiries`, and confirm the alert arrives at the configured inbox. The public form does not email that visitor address. The page tells the visitor the brief was saved. The partition key is `ENQUIRY`. Then delete that item. Open `/admin.html`, sign in, and confirm the same brief is listed. If more than 100 briefs are stored, **Older briefs** loads the next page. Cognito emails the admin a temporary password the first time the user pool is created. The form button returns to normal after the reply, whether the brief was saved or not.
 
 ## From this laptop
 
@@ -42,7 +42,7 @@ If `AWS_DEPLOY_ROLE_ARN` is missing, the workflow stops before it calls AWS and 
 
 ## Articles
 
-An admin posts an article from `/admin.html`: a title, the text, and one JPEG, PNG, or WebP picture under 2 MB. The text and title are stored in DynamoDB table `codified-articles`. The picture is stored at `media/posts/` in the site bucket. Deploy syncs the site with `--delete` and excludes `media/*`, so a later deploy does not remove pictures.
+An admin posts an article from `/admin-articles.html`. Briefs stay on `/admin.html`, and the header links the two pages. The article list is a row for each article, with the first picture as a thumbnail. **New article** opens the form. The article has a title, the text, and up to eight JPEG, PNG, or WebP pictures under 2 MB each. The selected picture is the thumbnail and the first image. Further pictures sit under the text. The text and title are stored in DynamoDB table `codified-articles`. Pictures are stored at `media/posts/` in the site bucket. Deploy syncs the site with `--delete` and excludes `media/*`, so a later deploy does not remove pictures. The public page can take a minute to show a new article. The admin list reads an uncached list, so it updates at once.
 
 `scripts/seed-posts.py` copies each note in `content/articles` into that table when the slug is not already there. Deploy runs it. A second run leaves an article the admin has edited.
 
@@ -64,7 +64,13 @@ The Athena table is `codified_hits.hits` in ap-southeast-2, in the workgroup `co
 
 CloudFront does not charge for turning standard logs on. The bucket and the Parquet conversion are billed by AWS. Empty `codified-hits-<account-id>` and delete it if you want the logs gone. Delete the delivery in the CloudFront console first, or the bucket policy will keep allowing delivery.
 
+## Another environment
+
+The live deploy uses stack `codified-site`, certificate stack `codified-certificate`, name prefix `codified`, domain `codified.com.au`, and environment `ideation`. Set `CODIFIED_STACK`, `CODIFIED_CERTIFICATE_STACK`, `CODIFIED_NAME_PREFIX`, `CODIFIED_DOMAIN`, and `CODIFIED_ENVIRONMENT` to publish a second copy. `CODIFIED_ENVIRONMENT` is `ideation`, `test`, or `production`. The name prefix is `codified` or `codified-` plus letters and numbers, for example `codified-test`. The domain must already have its own public hosted zone. A second stack on `codified.com.au` would replace the live aliases, so use a different domain. Re-run `scripts/bootstrap-github-oidc.ps1` after a policy change so the deploy role matches `infrastructure/github-deploy-policy.json`. That role can create a `codified-site-` stack and a `codified-` name prefix. It cannot delete the bucket, the tables, the enquiry function, or the enquiry role.
+
 ## Rollback
+
+Restoring a picture, a table item, or an admin authenticator is in [recovery.md](recovery.md).
 
 - Content: check out the previous page, run `scripts/deploy-aws.ps1` again, and wait for the invalidation.
 - Hosting: delete `codified-site` in ap-southeast-2, then `codified-certificate` in us-east-1. The bucket and the enquiries table are retained so a stack delete does not throw away saved briefs or fail on leftover files. Empty and delete `codified-site-<account-id>` afterwards if you want the files gone. Delete `codified-enquiries` only when the saved briefs are no longer needed. Leave the hosted zone and the domain registration. The artefact bucket `codified-artifacts-<account-id>` is outside the stack; empty and delete it if you want the packages gone.

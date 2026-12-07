@@ -8,6 +8,7 @@ import os
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 from codified.articles import load_article_sources
 from codified.enquiries import (
@@ -20,17 +21,26 @@ from codified.enquiries import (
     accept_update,
     browser_page,
     describe_enquiry,
+    enquiry_cursor,
     next_enquiry_state,
     parse_body,
 )
 from codified.posts import (
+    MAX_IMAGE_BYTES,
     MAX_REQUEST_BYTES,
     PostRejected,
     accept_delete,
     accept_new,
     accept_update as accept_post_update,
+    accept_upload,
     article_view,
+    claim_incoming,
+    fresh_picture_key,
     image_key,
+    is_incoming_picture,
+    owns_picture,
+    picture_request,
+    stored_picture_keys,
     summary_view,
 )
 from codified.project_posts import (
@@ -114,7 +124,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if path == "/api/enquiries":
             self._list_local_enquiries()
             return
-        if path == "/api/posts":
+        if path in {"/api/posts", "/api/admin/posts"}:
             self._json_response(200, {"articles": [summary_view(item) for item in _local_articles()]})
             return
         if path.startswith("/api/posts/"):
@@ -182,6 +192,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if path == "/api/projects/delete":
             self._delete_local_project()
             return
+        if path == "/api/uploads":
+            self._create_local_upload()
+            return
         if path != "/api/enquiries":
             self.send_error(405, "Method not allowed")
             return
@@ -209,6 +222,40 @@ class SiteHandler(SimpleHTTPRequestHandler):
             self._enquiry_response(500, SAVE_FAILED_MESSAGE, html)
             return
         self._enquiry_response(201, SUCCESS_MESSAGE, html)
+
+    def do_PUT(self) -> None:  # noqa: N802 - stdlib name
+        path = self.path.split("?", 1)[0]
+        prefix = "/api/uploads/"
+        if not path.startswith(prefix):
+            self.send_error(404, "Not found")
+            return
+        key = path.removeprefix(prefix)
+        raw = self._read_body(MAX_IMAGE_BYTES)
+        if raw is None or raw is False or not raw:
+            self._json_response(400, {"message": "That picture could not be read."})
+            return
+        try:
+            claim_incoming(key, raw)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        destination = _repo() / ".local" / key
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(raw)
+        self._json_response(200, {"ok": True})
+
+    def _create_local_upload(self) -> None:
+        raw = self._read_limited_body()
+        if raw is None or raw is False:
+            self._json_response(400, {"message": "That picture could not be read."})
+            return
+        try:
+            ticket = accept_upload(json.loads(raw.decode("utf-8")))
+        except (UnicodeDecodeError, json.JSONDecodeError, PostRejected) as error:
+            message = error.message if isinstance(error, PostRejected) else "That picture could not be read."
+            self._json_response(400, {"message": message})
+            return
+        self._json_response(200, {"key": ticket["key"], "upload_path": f"/api/uploads/{ticket['key']}"})
 
     def _read_limited_body(self) -> bytes | None | bool:
         """Return the body, None when the length is unreadable, or False when it is too large."""
@@ -264,6 +311,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             record = accept_new(payload, datetime.now(timezone.utc))
+            requested = _local_picture_request(payload, record)
+            if requested is None:
+                _attach_local_image(payload, record)
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
             return
@@ -273,10 +323,16 @@ class SiteHandler(SimpleHTTPRequestHandler):
         ):
             self._json_response(400, {"message": "An article already uses that title."})
             return
-        key = _save_local_image(record)
-        items.insert(0, _stored_post(record, key))
+        if requested is not None:
+            keys = _save_local_picture_set(record["slug"], requested, [])
+        else:
+            key = _save_local_image(record)
+            _forget_incoming(record.get("incoming_key", ""))
+            keys = [key] if key else []
+        stored = _stored_post(record, keys)
+        items.insert(0, stored)
         _write_local_articles(items)
-        self._json_response(201, {"article": summary_view(_stored_post(record, key))})
+        self._json_response(201, {"article": summary_view(stored)})
 
     def _update_local_post(self) -> None:
         payload = self._post_payload()
@@ -284,6 +340,12 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             change = accept_post_update(payload)
+            requested = _local_picture_request(payload, change)
+            if requested is None and "image_key" in payload:
+                if "image" in payload:
+                    raise PostRejected("Send the picture once.")
+                change["image"] = _local_claimed(payload.get("image_key"))
+                change["replace_image"] = True
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
             return
@@ -292,23 +354,30 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if current is None:
             self._json_response(400, {"message": "That article was not found."})
             return
-        key = current.get("image", "")
-        if change["replace_image"]:
-            _remove_local_image(key)
+        keys = _local_picture_keys(current)
+        if requested is not None:
+            keys = _save_local_picture_set(current["slug"], requested, keys)
+        elif change["replace_image"]:
+            for old in keys:
+                _remove_local_image(old)
             picture = change["image"]
             if picture is None:
-                key = ""
+                keys = []
             else:
-                key = _save_local_image(
-                    {
-                        "slug": current["slug"],
-                        "image_bytes": picture["data"],
-                        "image_ext": picture["extension"],
-                    }
-                )
+                keys = [
+                    _save_local_image(
+                        {
+                            "slug": current["slug"],
+                            "image_bytes": picture["data"],
+                            "image_ext": picture["extension"],
+                        }
+                    )
+                ]
+                _forget_incoming(picture.get("incoming_key", ""))
         current["title"] = change["title"]
         current["body"] = change["body"]
-        current["image"] = key
+        current["image"] = keys[0] if keys else ""
+        current["images"] = json.dumps(keys)
         _write_local_articles(items)
         self._json_response(200, {"article": summary_view(current)})
 
@@ -325,7 +394,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         kept = []
         for item in items:
             if item["slug"] == slug:
-                _remove_local_image(item.get("image", ""))
+                for key in _local_picture_keys(item):
+                    _remove_local_image(key)
             else:
                 kept.append(item)
         _write_local_articles(kept)
@@ -352,6 +422,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             draft = accept_project(payload, "0000")
+            _attach_local_snaps(payload, draft)
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
             return
@@ -363,6 +434,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         draft["sk"] = f"{next_order(items)}#{draft['slug']}"
         keys = _save_local_snaps(draft["slug"], draft["images"])
+        for snap in draft["images"]:
+            _forget_incoming(snap.get("incoming_key", ""))
         stored = _stored_project(draft, keys)
         items.append(stored)
         items.sort(key=lambda item: item["sk"])
@@ -375,6 +448,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             change = accept_project_update(payload)
+            if "image_keys" in payload:
+                _attach_local_snaps(payload, change)
+                change["replace_images"] = True
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
             return
@@ -387,6 +463,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if change["replace_images"]:
             _remove_local_snaps(keys)
             keys = _save_local_snaps(current["slug"], change["images"])
+            for snap in change["images"]:
+                _forget_incoming(snap.get("incoming_key", ""))
         current["title"] = change["title"]
         current["body"] = change["body"]
         current["images"] = keys
@@ -413,13 +491,28 @@ class SiteHandler(SimpleHTTPRequestHandler):
         self._json_response(200, {"ok": True})
 
     def _list_local_enquiries(self) -> None:
+        query = parse_qs(urlsplit(self.path).query)
+        supplied = query.get("cursor", [""])
+        try:
+            cursor = enquiry_cursor(supplied[0] if supplied else "")
+        except EnquiryRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
         rows = []
         for item in reversed(_read_local_enquiries()):
             if not all(item.get(key) for key in ("created_at", "name", "email")):
                 continue
             rows.append(describe_enquiry(item))
-        shown = rows[:100]
-        self._json_response(200, {"enquiries": shown, "more": len(rows) > 100})
+        start = 0
+        if cursor:
+            found = next((index for index, row in enumerate(rows) if row["id"] == cursor), None)
+            if found is None:
+                self._json_response(400, {"message": "That page of briefs could not be read."})
+                return
+            start = found + 1
+        shown = rows[start : start + 100]
+        nxt = shown[-1]["id"] if start + 100 < len(rows) and shown else ""
+        self._json_response(200, {"enquiries": shown, "more": bool(nxt), "next": nxt})
 
     def _update_local_enquiry(self) -> None:
         raw = self._read_limited_body()
@@ -474,9 +567,6 @@ class SiteHandler(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-
-    def do_PUT(self) -> None:  # noqa: N802 - stdlib name
-        self.send_error(405, "Method not allowed")
 
 
 def _enquiry_path() -> Path:
@@ -537,8 +627,21 @@ def _content_shell(url_path: str, prefix: str) -> bool:
 
 
 def _media_file(name: str) -> Path | None:
-    if not name or "/" in name or "\\" in name or name.startswith("."):
+    if not name or "\\" in name or ".." in name or name.startswith("."):
         return None
+    if "/" in name:
+        if name.count("/") != 1:
+            return None
+        slug, file_name = name.split("/")
+        if (
+            not slug.replace("-", "").isalnum()
+            or len(file_name) < 4
+            or not file_name[:2].isdigit()
+            or file_name[2:] not in {".jpg", ".png", ".webp"}
+        ):
+            return None
+        local = _repo() / ".local" / "media" / "posts" / slug / file_name
+        return local if local.is_file() else None
     local = _repo() / ".local" / "media" / "posts" / name
     if local.is_file():
         return local
@@ -590,15 +693,98 @@ def _write_local_articles(items: list[dict[str, str]]) -> None:
     path.write_text(json.dumps(items), encoding="utf-8")
 
 
-def _stored_post(record: dict, key: str) -> dict[str, str]:
+def _stored_post(record: dict, keys: list[str]) -> dict[str, str]:
     return {
         "slug": record["slug"],
         "title": record["title"],
         "body": record["body"],
         "created_at": record["created_at"],
         "sk": record["sk"],
-        "image": key,
+        "image": keys[0] if keys else "",
+        "images": json.dumps(keys),
     }
+
+
+def _local_picture_keys(item: dict) -> list[str]:
+    keys = stored_picture_keys(str(item.get("images") or ""))
+    if keys:
+        return keys
+    legacy = str(item.get("image") or "")
+    if legacy and owns_picture(str(item.get("slug") or ""), legacy):
+        return [legacy]
+    return []
+
+
+def _local_picture_request(payload: dict, record: dict) -> list[str] | None:
+    if "image_keys" not in payload:
+        return None
+    if "image" in payload or "image_key" in payload or "image_bytes" in record:
+        raise PostRejected("Send the pictures once.")
+    return picture_request(payload) or []
+
+
+def _save_local_picture_set(slug: str, requested: list[str], current: list[str]) -> list[str]:
+    taken = {key for key in requested if key in current and owns_picture(slug, key)}
+    final: list[str] = []
+    for key in requested:
+        if is_incoming_picture(key):
+            claimed = _local_claimed(key)
+            stored = fresh_picture_key(slug, claimed["extension"], taken)
+            taken.add(stored)
+            path = _repo() / ".local" / stored
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(claimed["data"])
+            _forget_incoming(claimed["incoming_key"])
+            final.append(stored)
+            continue
+        if key in current and owns_picture(slug, key):
+            final.append(key)
+            continue
+        raise PostRejected("That picture could not be read.")
+    for old in current:
+        if old not in final:
+            _remove_local_image(old)
+    return final
+
+
+def _local_claimed(key: object) -> dict:
+    if not isinstance(key, str):
+        raise PostRejected("That picture could not be read.")
+    path = _repo() / ".local" / key
+    if not path.is_file():
+        raise PostRejected("That picture could not be read.")
+    return claim_incoming(key, path.read_bytes())
+
+
+def _attach_local_image(payload: dict, record: dict) -> None:
+    if "image_key" not in payload:
+        return
+    if "image" in payload or "image_bytes" in record:
+        raise PostRejected("Send the picture once.")
+    claimed = _local_claimed(payload.get("image_key"))
+    record["image_bytes"] = claimed["data"]
+    record["image_type"] = claimed["content_type"]
+    record["image_ext"] = claimed["extension"]
+    record["incoming_key"] = claimed["incoming_key"]
+
+
+def _attach_local_snaps(payload: dict, target: dict) -> None:
+    if "image_keys" not in payload:
+        return
+    if payload.get("images"):
+        raise PostRejected("Send the pictures once.")
+    raw_keys = payload.get("image_keys")
+    if not isinstance(raw_keys, list) or len(raw_keys) > 8:
+        raise PostRejected("Use up to 8 pictures.")
+    target["images"] = [_local_claimed(key) for key in raw_keys]
+
+
+def _forget_incoming(key: str) -> None:
+    if not key:
+        return
+    path = _repo() / ".local" / key
+    if path.is_file():
+        path.unlink()
 
 
 def _save_local_image(record: dict) -> str:
@@ -612,7 +798,7 @@ def _save_local_image(record: dict) -> str:
 
 
 def _remove_local_image(key: str) -> None:
-    if not key.startswith("media/posts/"):
+    if not key.startswith("media/posts/") or ".." in key or "\\" in key:
         return
     path = _repo() / ".local" / key
     if path.is_file():

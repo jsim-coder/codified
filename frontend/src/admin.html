@@ -16,39 +16,32 @@
   <header class="mast">
     <div class="mast-inner">
       <a class="mark" href="/"><img src="/logo.png" alt="codified.com.au" width="390" height="68"></a>
-      <p class="admin-kicker">Briefs</p>
+      <nav class="admin-nav" aria-label="Admin">
+        <a href="/admin.html" aria-current="page">Briefs</a>
+        <a href="/admin-articles.html">Articles</a>
+      </nav>
     </div>
   </header>
   <main class="sheet admin-main">
     <h1>Briefs</h1>
-    <p class="lede">Names and email addresses left on the website. Add a note, and mark a brief complete when you have replied.</p>
     <div class="admin-actions">
       <button id="sign-in" class="btn" type="button" hidden>Sign in</button>
       <button id="forgot-password" class="btn quiet" type="button" hidden>Forgot password</button>
       <button id="sign-out" class="btn quiet" type="button" hidden>Sign out</button>
     </div>
     <p id="status" role="status"></p>
-    <section id="post-panel" class="post-panel" hidden>
-      <h2>Post an article</h2>
-      <p>A title, the text, and one picture. Publishing adds it to the articles page.</p>
-      <form id="post-form">
-        <label for="post-title">Title</label>
-        <input id="post-title" name="title" maxlength="140" required>
-        <label for="post-body">Text</label>
-        <textarea id="post-body" name="body" maxlength="8000" required></textarea>
-        <label for="post-image">Picture</label>
-        <input id="post-image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
-        <div class="admin-actions">
-          <button id="post-submit" class="btn" type="submit">Publish</button>
-          <button id="post-clear" class="btn quiet" type="button">Clear</button>
-        </div>
-      </form>
-      <p id="post-status" role="status"></p>
-      <ul id="post-list"></ul>
-    </section>
+    <p id="enquiry-empty" hidden>No briefs yet.</p>
+    <div id="enquiry-table" class="table-wrap" hidden>
+      <table>
+        <thead>
+          <tr><th>Date</th><th>Name</th><th>Email</th><th>Organisation</th><th>Work</th><th>Status</th></tr>
+        </thead>
+        <tbody id="enquiry-rows"></tbody>
+      </table>
+    </div>
+    <button id="enquiry-older" class="btn quiet" type="button" hidden>Older briefs</button>
     <section id="project-panel" class="post-panel" hidden>
       <h2>Add a project</h2>
-      <p>A title, the text, then the screen snaps. The first picture is shown beside the title. Every picture appears under the text.</p>
       <form id="project-form">
         <label for="project-title">Title</label>
         <input id="project-title" name="title" maxlength="140" required>
@@ -64,15 +57,6 @@
       <p id="project-status" role="status"></p>
       <ul id="project-list"></ul>
     </section>
-    <p id="enquiry-empty" hidden>No briefs yet.</p>
-    <div id="enquiry-table" class="table-wrap" hidden>
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Name</th><th>Email</th><th>Organisation</th><th>Work</th><th>Status</th></tr>
-        </thead>
-        <tbody id="enquiry-rows"></tbody>
-      </table>
-    </div>
   </main>
   <noscript><p>Sign-in needs JavaScript.</p></noscript>
   <script src="/js/admin-config.js"></script>
