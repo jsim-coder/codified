@@ -1,9 +1,13 @@
 # Delivery
 
+## v0.6.0
+
+Picture uploads use the Sydney storage address, so adding a picture no longer blocks an article or project save. Cancel leaves an edit unsaved, and the editor uses more of a wide screen.
+
 ## v0.5.0 acceptance
 
 - The concept page states the practice, the two services, and the build / secure / manage approach, without a price, a client, or a borrowed line from another firm's site.
-- Projects and articles are posts in DynamoDB. The projects page lists Mitigate, Atlantis Filtration, and Mystyled with the first picture beside the text. The articles page lists notes newest first. An admin publishes articles from `/admin-articles.html` and reads briefs on `/admin.html`.
+- Projects and articles are posts in DynamoDB. The projects page lists Mitigate, Atlantis Filtration, and Mystyled with the first picture beside the text. The articles page lists notes newest first. `/admin.html` is the sign-in page. A signed-in admin opens briefs, articles, and projects from there.
 - A valid brief is stored. An invalid brief is refused without echoing the visitor's details. A filled honeypot is not stored.
 - The local server and the CloudFront policy send the same content security policy.
 - The site template keeps the bucket private, redirects HTTP to HTTPS, and does not add WAF, NAT, or provisioned capacity.

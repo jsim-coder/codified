@@ -204,17 +204,27 @@
     articleNode.appendChild(title);
     articleNode.appendChild(time);
     var images = articleImages(item);
-    if (images.length) {
-      articleNode.appendChild(figure(images[0], "article-figure"));
+    var heading = safeImage(item.heading);
+    var below = images;
+    if (heading) {
+      articleNode.appendChild(figure(heading, "article-figure"));
+      below = images.filter(function (src) {
+        return src !== heading;
+      });
+    } else if (item.heading !== "") {
+      if (images.length) {
+        articleNode.appendChild(figure(images[0], "article-figure"));
+        below = images.slice(1);
+      }
     }
     var body = document.createElement("div");
     body.className = "article-body";
     addBlocks(body, item.blocks);
     articleNode.appendChild(body);
-    if (images.length > 1) {
+    if (below.length) {
       var more = document.createElement("div");
       more.className = "article-more";
-      images.slice(1).forEach(function (src) {
+      below.forEach(function (src) {
         more.appendChild(figure(src, "article-figure"));
       });
       articleNode.appendChild(more);

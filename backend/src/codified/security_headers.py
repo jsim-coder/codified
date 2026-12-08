@@ -5,7 +5,7 @@ CONTENT_SECURITY_POLICY = (
     "base-uri 'none'; "
     "form-action 'self'; "
     "frame-ancestors 'none'; "
-    "img-src 'self'; "
+    "img-src 'self' blob:; "
     "style-src 'self' https://fonts.googleapis.com; "
     "font-src https://fonts.gstatic.com; "
     "script-src 'self'; "

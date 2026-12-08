@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from botocore.exceptions import ClientError
 
 from codified.posts import PostRejected
 from codified.project_posts import accept_new, project_view, summary_view
@@ -56,6 +57,11 @@ class _Images:
 
     def put(self, key: str, body: bytes, content_type: str) -> None:
         self.objects[key] = (body, content_type)
+
+    def get(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return self.objects[key][0]
 
     def delete(self, key: str) -> None:
         self.objects.pop(key, None)
@@ -152,6 +158,73 @@ def test_projects_are_listed_in_stored_order_and_only_an_admin_can_add_one() -> 
     )
     assert removed["statusCode"] == 200
     assert "media/projects/second-build/01.png" not in images.objects
+
+
+def test_a_hidden_project_and_a_hidden_picture_stay_stored() -> None:
+    posts = _Posts()
+    images = _Images()
+    first = "media/incoming/" + ("ab" * 16) + ".png"
+    second = "media/incoming/" + ("cd" * 16) + ".png"
+    images.objects[first] = (PNG, "image/png")
+    images.objects[second] = (PNG, "image/png")
+    created = enquiry_handler.handle(
+        _admin(
+            "/api/projects",
+            {
+                "title": "Picture check",
+                "body": "A short project.",
+                "pictures": [
+                    {"key": first, "icon": True, "heading": True, "hidden": False},
+                    {"key": second, "icon": True, "heading": False, "hidden": True},
+                ],
+            },
+        ),
+        posts=posts,
+        images=images,
+    )
+    assert created["statusCode"] == 201
+    shown = json.loads(enquiry_handler.handle(_public("/api/projects/picture-check"), posts=posts, images=images)["body"])
+    assert shown["project"]["image"] == "/media/projects/picture-check/01.png"
+    assert shown["project"]["heading"] == "/media/projects/picture-check/01.png"
+    assert shown["project"]["images"] == ["/media/projects/picture-check/01.png"]
+    assert "media/projects/picture-check/02.png" in images.objects
+    hidden = enquiry_handler.handle(
+        _admin("/api/projects/hide", {"slug": "picture-check", "hidden": True}),
+        posts=posts,
+        images=images,
+    )
+    assert hidden["statusCode"] == 200
+    listed = json.loads(enquiry_handler.handle(_public("/api/projects"), posts=posts, images=images)["body"])
+    assert listed["projects"] == []
+    gone = json.loads(enquiry_handler.handle(_public("/api/projects/picture-check"), posts=posts, images=images)["body"])
+    assert gone["project"] is None
+    admin = {
+        "requestContext": {
+            "http": {"method": "GET", "path": "/api/admin/projects"},
+            "authorizer": {"jwt": {"claims": {"cognito:groups": "admin"}}},
+        }
+    }
+    managed = json.loads(enquiry_handler.handle(admin, posts=posts, images=images)["body"])
+    assert managed["projects"][0]["hidden"] == "true"
+    assert managed["projects"][0]["body"] == "A short project."
+    assert "media/projects/picture-check/02.png" in images.objects
+    rejected = enquiry_handler.handle(
+        _admin(
+            "/api/projects/update",
+            {
+                "slug": "picture-check",
+                "title": "Picture check",
+                "body": "A short project.",
+                "pictures": [
+                    {"key": "media/projects/picture-check/01.png", "icon": True, "heading": True, "hidden": False},
+                    {"key": "media/projects/picture-check/02.png", "icon": True, "heading": False, "hidden": False},
+                ],
+            },
+        ),
+        posts=posts,
+        images=images,
+    )
+    assert rejected["statusCode"] == 400
 
 
 def test_seed_briefs_keep_their_wording_and_snaps() -> None:

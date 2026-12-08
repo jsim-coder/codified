@@ -132,7 +132,7 @@ Resources:
             ReferrerPolicy: strict-origin-when-cross-origin
             Override: true
           ContentSecurityPolicy:
-            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; img-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.s3.ap-southeast-2.amazonaws.com; object-src 'none'; upgrade-insecure-requests"
+            ContentSecurityPolicy: "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; img-src 'self' blob:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self' https://*.auth.ap-southeast-2.amazoncognito.com https://*.s3.ap-southeast-2.amazonaws.com; object-src 'none'; upgrade-insecure-requests"
             Override: true
           XSSProtection:
             Protection: false
@@ -611,8 +611,11 @@ Resources:
     DependsOn:
       - PostListRoute
       - PostAdminListRoute
+      - PostHideRoute
       - PostReadRoute
       - ProjectListRoute
+      - ProjectAdminListRoute
+      - ProjectHideRoute
       - ProjectReadRoute
       - UploadRoute
     Properties:
@@ -830,6 +833,15 @@ Resources:
       AuthorizerId: !Ref EnquiryAuthorizer
       Target: !Sub "integrations/${EnquiryIntegration}"
 
+  PostHideRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/posts/hide"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
   PostDeleteRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
@@ -925,6 +937,17 @@ Resources:
         - ApiId: !Ref EnquiryHttpApi
           Stage: $default
 
+  PostHidePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/posts/hide"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
   PostUpdatePermission:
     Type: AWS::Lambda::Permission
     Properties:
@@ -944,12 +967,30 @@ Resources:
       AuthorizationType: NONE
       Target: !Sub "integrations/${EnquiryIntegration}"
 
+  ProjectAdminListRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "GET /api/admin/projects"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
   ProjectReadRoute:
     Type: AWS::ApiGatewayV2::Route
     Properties:
       ApiId: !Ref EnquiryHttpApi
       RouteKey: "GET /api/projects/{slug}"
       AuthorizationType: NONE
+      Target: !Sub "integrations/${EnquiryIntegration}"
+
+  ProjectHideRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref EnquiryHttpApi
+      RouteKey: "POST /api/projects/hide"
+      AuthorizationType: JWT
+      AuthorizerId: !Ref EnquiryAuthorizer
       Target: !Sub "integrations/${EnquiryIntegration}"
 
   ProjectCreateRoute:
@@ -987,6 +1028,28 @@ Resources:
       Principal: apigateway.amazonaws.com
       SourceArn: !Sub
         - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/posts/delete"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectAdminListPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/GET/api/admin/projects"
+        - ApiId: !Ref EnquiryHttpApi
+          Stage: $default
+
+  ProjectHidePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !Ref EnquiryFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub
+        - "arn:aws:execute-api:${AWS::Region}:${AWS::AccountId}:${ApiId}/${Stage}/POST/api/projects/hide"
         - ApiId: !Ref EnquiryHttpApi
           Stage: $default
 

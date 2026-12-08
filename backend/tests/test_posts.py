@@ -285,6 +285,136 @@ def test_extra_pictures_follow_the_text_and_the_chosen_one_is_the_icon() -> None
     assert too_many["statusCode"] == 400
 
 
+def test_a_hidden_article_and_a_hidden_picture_stay_stored() -> None:
+    posts = _Posts()
+    images = _Images()
+    first = _incoming(images)
+    second = _incoming(images)
+    created = enquiry_handler.handle(
+        _admin(
+            "POST",
+            "/api/posts",
+            {
+                "title": "Roles",
+                "body": "The text.",
+                "pictures": [
+                    {"key": first, "icon": False, "heading": True, "hidden": False},
+                    {"key": second, "icon": True, "heading": False, "hidden": True},
+                ],
+            },
+        ),
+        posts=posts,
+        images=images,
+        now=NOW,
+    )
+    assert created["statusCode"] == 201
+    stored = json.loads(posts.items[0]["images"]["S"])
+    assert stored[1]["hidden"] is True
+    assert stored[1]["icon"] is False
+    assert any(key.endswith("/02.png") for key in images.objects)
+    shown = json.loads(
+        enquiry_handler.handle(_public("GET", "/api/posts/roles"), posts=posts, images=images)["body"]
+    )["article"]
+    assert shown["image"] == ""
+    assert shown["heading"].endswith("/01.png")
+    assert shown["images"] == [shown["heading"]]
+    hidden = enquiry_handler.handle(
+        _admin("POST", "/api/posts/hide", {"slug": "roles", "hidden": True}),
+        posts=posts,
+        images=images,
+    )
+    assert hidden["statusCode"] == 200
+    public = json.loads(enquiry_handler.handle(_public("GET", "/api/posts"), posts=posts, images=images)["body"])
+    assert public["articles"] == []
+    direct = json.loads(
+        enquiry_handler.handle(_public("GET", "/api/posts/roles"), posts=posts, images=images)["body"]
+    )
+    assert direct["article"] is None
+    admin = json.loads(
+        enquiry_handler.handle(_admin("GET", "/api/admin/posts"), posts=posts, images=images)["body"]
+    )
+    assert admin["articles"][0]["hidden"] == "true"
+    assert admin["articles"][0]["body"] == "The text."
+    assert any(key.endswith("/02.png") for key in images.objects)
+    both = enquiry_handler.handle(
+        _admin(
+            "POST",
+            "/api/posts/update",
+            {
+                "slug": "roles",
+                "title": "Roles",
+                "body": "The text.",
+                "pictures": [
+                    {"key": stored[0]["key"], "icon": True, "heading": False, "hidden": False},
+                    {"key": stored[1]["key"], "icon": True, "heading": False, "hidden": False},
+                ],
+            },
+        ),
+        posts=posts,
+        images=images,
+    )
+    assert both["statusCode"] == 400
+
+
+def test_picture_uploads_use_the_regional_signature() -> None:
+    config = enquiry_handler._image_store_config()
+    assert config.signature_version == "s3v4"
+    assert config.s3["addressing_style"] == "virtual"
+    assert config.request_checksum_calculation == "when_required"
+
+
+def test_camera_details_are_removed_and_five_megabytes_is_the_limit() -> None:
+    import struct
+    import zlib
+
+    from io import BytesIO
+
+    from PIL import Image
+
+    secret = b"GPS Secret Camera"
+    photo = Image.new("RGB", (8, 6), "red")
+    exif = Image.Exif()
+    exif[0x010F] = "Secret Camera"
+    raw = BytesIO()
+    photo.save(raw, format="JPEG", quality=85, exif=exif)
+    jpeg = raw.getvalue()
+    assert b"Secret Camera" in jpeg
+    cleaned = claim_incoming("media/incoming/" + ("ab" * 16) + ".jpg", jpeg)
+    assert b"Secret Camera" not in cleaned["data"]
+    assert b"Exif" not in cleaned["data"]
+    assert cleaned["data"].startswith(b"\xff\xd8\xff")
+    reread = Image.open(BytesIO(cleaned["data"]))
+    reread.load()
+    assert not reread.getexif()
+
+    def chunk(tag: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
+
+    text = chunk(b"tEXt", b"Comment\x00" + secret)
+    iend = PNG.rfind(b"IEND") - 4
+    png = claim_incoming("media/incoming/" + ("cd" * 16) + ".png", PNG[:iend] + text + PNG[iend:])
+    assert png["data"] == PNG
+    assert secret not in png["data"]
+
+    exif = b"EXIF" + struct.pack("<I", len(secret)) + secret
+    if len(secret) % 2 == 1:
+        exif += b"\x00"
+    image = b"VP8 " + struct.pack("<I", 4) + b"data"
+    body = b"WEBP" + exif + image
+    webp = claim_incoming("media/incoming/" + ("ef" * 16) + ".webp", b"RIFF" + struct.pack("<I", len(body)) + body)
+    assert secret not in webp["data"]
+    assert webp["data"][8:12] == b"WEBP"
+    assert b"VP8 " in webp["data"]
+
+    oversized = b"\xff\xd8\xff" + b"\x00" * MAX_OVER
+    with pytest.raises(PostRejected) as error:
+        claim_incoming("media/incoming/" + ("ab" * 16) + ".jpg", oversized)
+    assert error.value.message == "Use a JPEG, PNG, or WebP picture under 5 MB."
+
+
+MAX_OVER = 5_000_001
+
+
 def _incoming(images: _Images) -> str:
     ticket = json.loads(
         enquiry_handler.handle(

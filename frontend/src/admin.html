@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Briefs — Codified</title>
+  <title>Admin — Codified</title>
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,51 +12,30 @@
   <link rel="stylesheet" href="/css/styles.css">
   <link rel="stylesheet" href="/css/admin.css">
 </head>
-<body>
+<body data-admin="home">
   <header class="mast">
     <div class="mast-inner">
       <a class="mark" href="/"><img src="/logo.png" alt="codified.com.au" width="390" height="68"></a>
-      <nav class="admin-nav" aria-label="Admin">
-        <a href="/admin.html" aria-current="page">Briefs</a>
+      <nav id="admin-menu" class="admin-nav" aria-label="Admin" hidden>
+        <a href="/admin-briefs.html">Briefs</a>
         <a href="/admin-articles.html">Articles</a>
+        <a href="/admin-projects.html">Projects</a>
       </nav>
     </div>
   </header>
   <main class="sheet admin-main">
-    <h1>Briefs</h1>
+    <h1>Admin</h1>
     <div class="admin-actions">
       <button id="sign-in" class="btn" type="button" hidden>Sign in</button>
       <button id="forgot-password" class="btn quiet" type="button" hidden>Forgot password</button>
       <button id="sign-out" class="btn quiet" type="button" hidden>Sign out</button>
     </div>
     <p id="status" role="status"></p>
-    <p id="enquiry-empty" hidden>No briefs yet.</p>
-    <div id="enquiry-table" class="table-wrap" hidden>
-      <table>
-        <thead>
-          <tr><th>Date</th><th>Name</th><th>Email</th><th>Organisation</th><th>Work</th><th>Status</th></tr>
-        </thead>
-        <tbody id="enquiry-rows"></tbody>
-      </table>
+    <div id="admin-home" class="admin-home" hidden>
+      <a class="btn" href="/admin-briefs.html">Briefs</a>
+      <a class="btn" href="/admin-articles.html">Articles</a>
+      <a class="btn" href="/admin-projects.html">Projects</a>
     </div>
-    <button id="enquiry-older" class="btn quiet" type="button" hidden>Older briefs</button>
-    <section id="project-panel" class="post-panel" hidden>
-      <h2>Add a project</h2>
-      <form id="project-form">
-        <label for="project-title">Title</label>
-        <input id="project-title" name="title" maxlength="140" required>
-        <label for="project-body">Text</label>
-        <textarea id="project-body" name="body" maxlength="8000" required></textarea>
-        <label for="project-images">Screen snaps</label>
-        <input id="project-images" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple>
-        <div class="admin-actions">
-          <button id="project-submit" class="btn" type="submit">Publish</button>
-          <button id="project-clear" class="btn quiet" type="button">Clear</button>
-        </div>
-      </form>
-      <p id="project-status" role="status"></p>
-      <ul id="project-list"></ul>
-    </section>
   </main>
   <noscript><p>Sign-in needs JavaScript.</p></noscript>
   <script src="/js/admin-config.js"></script>

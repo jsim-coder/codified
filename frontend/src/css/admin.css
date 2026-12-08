@@ -17,26 +17,38 @@
 .note-form { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .note-form input { flex: 1; min-width: 12rem; width: auto; padding: 0.45rem 0.6rem; border: 1px solid var(--line); border-radius: 8px; }
 .post-panel { margin: 0 0 2.5rem; padding-bottom: 1.5rem; border-bottom: 1px solid var(--line); }
-.post-panel h2 { font-size: 1.6rem; }
+.post-panel h2 { font-size: 1.6rem; max-width: none; }
 .post-panel form { display: grid; gap: 0.45rem; max-width: 40rem; }
-#project-list { list-style: none; padding: 0; margin: 1rem 0 0; }
-#project-list li { display: flex; gap: 0.8rem; align-items: center; justify-content: space-between; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
-#post-status, #post-list-status { min-height: 1.4rem; color: var(--muted); }
+body[data-admin="articles"] .mast-inner,
+body[data-admin="articles"] .sheet,
+body[data-admin="projects"] .mast-inner,
+body[data-admin="projects"] .sheet {
+  width: min(80rem, calc(100% - (var(--pad) * 2)));
+}
+body[data-admin="articles"] .post-panel form,
+body[data-admin="projects"] .post-panel form { max-width: none; }
+#post-body, #project-body { min-height: 16rem; }
+#post-status, #post-list-status, #project-status, #project-list-status { min-height: 1.4rem; color: var(--muted); }
 .admin-nav { display: flex; align-items: center; gap: 1.2rem; }
 .admin-nav a { text-decoration: none; color: var(--deep-muted); font-size: 0.95rem; white-space: nowrap; }
 .admin-nav a:hover { color: var(--deep-ink); }
 .admin-nav a[aria-current="page"] { color: var(--signal); }
 .admin-article-list { margin-top: 0.2rem; }
-.admin-article-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.9rem; align-items: center; width: 100%; padding: 0.85rem 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.admin-home { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 1.4rem; }
+.admin-home[hidden] { display: none; }
+.admin-article-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.8rem; align-items: center; border-top: 1px solid var(--line); }
+.admin-article-line.is-hidden { opacity: 0.55; }
+.admin-article-actions { display: flex; gap: 0.4rem; }
+.admin-article-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.9rem; align-items: center; width: 100%; padding: 0.85rem 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .admin-thumb { display: block; width: 5.5rem; height: 3.7rem; border-radius: 0.3rem; background: var(--card); overflow: hidden; }
 .admin-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .admin-article-row h2 { margin: 0; font-size: 1.25rem; letter-spacing: -0.03em; }
 .admin-article-row time { display: block; margin-top: 0.2rem; color: var(--muted); font-size: 0.85rem; }
 .admin-article-row p { margin: 0.25rem 0 0; color: var(--muted); font-size: 0.95rem; }
-.picture-choices { display: flex; flex-wrap: wrap; gap: 0.7rem; margin: 0.4rem 0 0.2rem; }
-.picture-choice { width: 7.2rem; padding: 0; border: 2px solid var(--line); border-radius: 10px; background: var(--card); color: inherit; cursor: pointer; overflow: hidden; font: inherit; text-align: left; }
-.picture-choice.is-icon { border-color: var(--signal); }
-.picture-choice img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
-.picture-choice span { display: block; padding: 0.35rem 0.45rem 0.45rem; font-size: 0.75rem; color: var(--muted); }
-.picture-choice .picture-remove { color: var(--ink); }
+.picture-rows { margin-top: 0.4rem; }
+.picture-row { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: 0.8rem; align-items: center; padding: 0.7rem 0; border-top: 1px solid var(--line); }
+.picture-row img { width: 5.5rem; height: 3.7rem; object-fit: cover; border-radius: 0.3rem; background: var(--card); }
+.picture-flags { display: flex; flex-wrap: wrap; gap: 0.9rem; }
+.picture-flags label { display: flex; gap: 0.35rem; align-items: center; font-weight: 450; }
+.picture-flags input { width: 1rem; height: 1rem; margin: 0; padding: 0; }
 .status { font-weight: 700; }

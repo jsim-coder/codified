@@ -32,7 +32,7 @@ BANNED_COPY = (
 
 
 def test_version_is_the_ideation_release() -> None:
-    assert __version__ == "0.5.0"
+    assert __version__ == "0.6.0"
 
 
 def test_preview_landing_states_the_customer_paths() -> None:
@@ -351,17 +351,33 @@ def test_project_snaps_are_copied_from_the_brief_folder(tmp_path: Path) -> None:
 def test_admin_page_is_private_and_does_not_inject_html() -> None:
     page = (site_root() / "admin.html").read_text(encoding="utf-8")
     articles = (site_root() / "admin-articles.html").read_text(encoding="utf-8")
+    briefs = (site_root() / "admin-briefs.html").read_text(encoding="utf-8")
+    projects = (site_root() / "admin-projects.html").read_text(encoding="utf-8")
     script = (site_root() / "js" / "admin.js").read_text(encoding="utf-8")
     config = (site_root() / "js" / "admin-config.js").read_text(encoding="utf-8")
     assert "noindex" in page
     assert "noindex" in articles
-    assert "Briefs" in page
-    assert 'href="/admin-articles.html">Articles</a>' in page
-    assert 'href="/admin.html">Briefs</a>' in articles
-    assert "New article" in articles
+    assert "noindex" in briefs
+    assert "noindex" in projects
+    assert "<h1>Admin</h1>" in page
     assert "post-form" not in page
+    assert "enquiry-rows" not in page
+    assert 'href="/admin-briefs.html">Briefs</a>' in page
+    assert 'href="/admin-articles.html">Articles</a>' in page
+    assert 'href="/admin-projects.html">Projects</a>' in page
+    assert "Add pictures" in articles
+    assert "That picture could not be reduced under 5 MB." in script
+    assert "Use a picture under 2 MB." not in script
+    assert ">Cancel</button>" in articles
+    assert ">Hide</button>" in articles
+    assert "Remove" not in articles
+    assert "enquiry-rows" in briefs
+    assert "project-form" in projects
+    assert "Add pictures" in projects
+    assert ">Cancel</button>" in projects
+    assert ">Hide</button>" in projects
+    assert "Remove" not in projects
     assert "Names and email addresses" not in page
-    assert "Choose an article" not in articles
     assert "gmail" not in page
     assert "gmail" not in articles
     assert "mailto:" not in page

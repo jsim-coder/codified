@@ -39,14 +39,18 @@ try:
         accept_new,
         accept_update as accept_post_update,
         accept_upload,
+        accept_visibility,
+        admin_view,
         article_view,
         claim_incoming,
+        encode_pictures,
         fresh_picture_key,
         image_key,
+        is_hidden,
         is_incoming_picture,
         owns_picture,
-        picture_request,
-        stored_picture_keys,
+        picture_selection,
+        stored_pictures,
         summary_view,
     )
     from project_posts import (  # type: ignore
@@ -55,10 +59,18 @@ try:
         accept_delete as accept_project_delete,
         accept_new as accept_project,
         accept_update as accept_project_update,
+        accept_visibility as accept_project_visibility,
+        admin_view as project_admin,
+        encode_pictures as encode_project_pictures,
+        fresh_picture_key as fresh_project_key,
         image_keys as project_image_keys,
+        is_hidden as project_hidden,
         next_order,
+        owns_picture as owns_project_picture,
+        picture_selection as project_picture_selection,
         project_view,
         stored_keys,
+        stored_pictures as stored_project_pictures,
         summary_view as project_summary,
     )
 except ImportError:
@@ -87,14 +99,18 @@ except ImportError:
         accept_new,
         accept_update as accept_post_update,
         accept_upload,
+        accept_visibility,
+        admin_view,
         article_view,
         claim_incoming,
+        encode_pictures,
         fresh_picture_key,
         image_key,
+        is_hidden,
         is_incoming_picture,
         owns_picture,
-        picture_request,
-        stored_picture_keys,
+        picture_selection,
+        stored_pictures,
         summary_view,
     )
     from codified.project_posts import (
@@ -103,10 +119,18 @@ except ImportError:
         accept_delete as accept_project_delete,
         accept_new as accept_project,
         accept_update as accept_project_update,
+        accept_visibility as accept_project_visibility,
+        admin_view as project_admin,
+        encode_pictures as encode_project_pictures,
+        fresh_picture_key as fresh_project_key,
         image_keys as project_image_keys,
+        is_hidden as project_hidden,
         next_order,
+        owns_picture as owns_project_picture,
+        picture_selection as project_picture_selection,
         project_view,
         stored_keys,
+        stored_pictures as stored_project_pictures,
         summary_view as project_summary,
     )
 
@@ -131,7 +155,7 @@ def handle(event, table=None, mailer=None, now=None, posts=None, images=None):  
         return _create_upload(event, images)
     if path == "/api/posts" or path.startswith("/api/posts/") or path == "/api/admin/posts":
         return _posts(event, path, posts, images, now)
-    if path == "/api/projects" or path.startswith("/api/projects/"):
+    if path == "/api/projects" or path.startswith("/api/projects/") or path == "/api/admin/projects":
         return _projects(event, path, posts, images, now)
     if _method(event) == "GET":
         return _list_enquiries(event, table)
@@ -212,12 +236,14 @@ def _posts(event, path: str, posts, images, now) -> dict[str, object]:  # noqa: 
         return _change_post(posts, images, payload)
     if path == "/api/posts/delete" and method == "POST":
         return _delete_post(posts, images, payload)
+    if path == "/api/posts/hide" and method == "POST":
+        return _hide_post(posts, payload)
     return _json(400, {"message": "That article could not be read."})
 
 
 def _list_posts(posts) -> dict[str, object]:  # noqa: ANN001
     try:
-        rows = _article_rows(posts)
+        rows = [summary_view(item) for item in _article_items(posts) if not is_hidden(item)]
     except ClientError as error:
         print(f"article list failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
@@ -229,7 +255,7 @@ def _list_posts_for_admin(event, posts) -> dict[str, object]:  # noqa: ANN001
     if not _is_admin(event):
         return _json(401, {"message": POST_UNAUTHORISED})
     try:
-        rows = _article_rows(posts)
+        rows = [admin_view(item) for item in _article_items(posts)]
     except ClientError as error:
         print(f"article list failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
@@ -238,13 +264,13 @@ def _list_posts_for_admin(event, posts) -> dict[str, object]:  # noqa: ANN001
     return response
 
 
-def _article_rows(posts) -> list[dict[str, str]]:  # noqa: ANN001
+def _article_items(posts) -> list[dict[str, str]]:  # noqa: ANN001
     result = _query_posts(posts)
     rows = []
     for raw in result.get("Items", []):
         item = _string_item(raw)
         if item.get("slug") and item.get("title") and item.get("created_at"):
-            rows.append(summary_view(item))
+            rows.append(item)
     return rows
 
 
@@ -254,7 +280,7 @@ def _get_post(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
     except ClientError as error:
         print(f"article read failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
-    if item is None:
+    if item is None or is_hidden(item):
         return _public_json(200, {"article": None})
     return _public_json(200, {"article": article_view(item)})
 
@@ -266,39 +292,35 @@ def _create_post(posts, images, payload, now) -> dict[str, object]:  # noqa: ANN
         now = datetime.now(timezone.utc)
     try:
         record = accept_new(payload, now)
-        requested: list[str] | None = None
-        if "image_keys" in payload:
-            if "image" in payload or "image_key" in payload:
-                raise PostRejected("Send the pictures once.")
-            requested = picture_request(payload) or []
-        else:
+        selected = picture_selection(payload)
+        if selected is None:
             _attach_incoming_image(images, payload, record)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
         if _item_by_slug(posts, record["slug"]) is not None:
             return _json(400, {"message": "An article already uses that title."})
-        if requested is not None:
-            keys = _store_picture_set(images, record["slug"], requested, [])
+        if selected is not None:
+            pictures = _store_picture_set(images, record["slug"], selected, [])
         else:
             key = _store_image(images, record)
-            keys = [key] if key else []
-        _put_post(posts, record, keys)
+            pictures = [{"key": key, "icon": True, "heading": True, "hidden": False}] if key else []
+        record["hidden"] = "false"
+        _put_post(posts, record, pictures)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     except ClientError as error:
         print(f"article save failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
-    return _json(201, {"article": summary_view(_shown_post(record, keys))})
+    return _json(201, {"article": summary_view(_shown_post(record, pictures))})
 
 
 def _change_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
     try:
         change = accept_post_update(payload)
-        if "image_keys" in payload:
-            if "image" in payload or "image_key" in payload:
-                raise PostRejected("Send the pictures once.")
-            change["pictures"] = picture_request(payload) or []
+        selected = picture_selection(payload)
+        if selected is not None:
+            change["pictures"] = selected
             change["replace_pictures"] = True
         elif "image_key" in payload:
             if "image" in payload:
@@ -311,36 +333,35 @@ def _change_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
         current = _post_by_slug(posts, change["slug"])
         if current is None:
             return _json(400, {"message": POST_MISSING})
-        keys = _current_picture_keys(current)
+        pictures = stored_pictures(current)
         if change.get("replace_pictures"):
-            keys = _store_picture_set(images, current["slug"], change["pictures"], keys)
+            pictures = _store_picture_set(images, current["slug"], change["pictures"], pictures)
         elif change["replace_image"]:
-            for old in keys:
-                _delete_image(images, old)
+            for old in pictures:
+                _delete_image(images, old["key"])
             picture = change["image"]
             if picture is None:
-                keys = []
+                pictures = []
             else:
-                keys = [
-                    _store_image(
-                        images,
-                        {
-                            "slug": current["slug"],
-                            "image_bytes": picture["data"],
-                            "image_ext": picture["extension"],
-                            "image_type": picture["content_type"],
-                            "incoming_key": picture.get("incoming_key", ""),
-                        },
-                    )
-                ]
+                stored = _store_image(
+                    images,
+                    {
+                        "slug": current["slug"],
+                        "image_bytes": picture["data"],
+                        "image_ext": picture["extension"],
+                        "image_type": picture["content_type"],
+                        "incoming_key": picture.get("incoming_key", ""),
+                    },
+                )
+                pictures = [{"key": stored, "icon": True, "heading": True, "hidden": False}] if stored else []
         saved = {**current, "title": change["title"], "body": change["body"]}
-        _put_post(posts, saved, keys)
+        _put_post(posts, saved, pictures)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     except ClientError as error:
         print(f"article update failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
-    return _json(200, {"article": summary_view(_shown_post(saved, keys))})
+    return _json(200, {"article": summary_view(_shown_post(saved, pictures))})
 
 
 def _delete_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
@@ -352,8 +373,8 @@ def _delete_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
         current = _post_by_slug(posts, slug)
         if current is None:
             return _json(200, {"ok": True})
-        for key in _current_picture_keys(current):
-            _delete_image(images, key)
+        for picture in stored_pictures(current):
+            _delete_image(images, picture["key"])
         client = posts if posts is not None else _dynamodb_client()
         client.delete_item(
             TableName=os.environ["ARTICLE_TABLE"],
@@ -363,6 +384,23 @@ def _delete_post(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
         print(f"article delete failed code={_error_code(error)}")
         return _json(500, {"message": POST_FAILED})
     return _json(200, {"ok": True})
+
+
+def _hide_post(posts, payload) -> dict[str, object]:  # noqa: ANN001
+    try:
+        slug, hidden = accept_visibility(payload)
+    except PostRejected as error:
+        return _json(400, {"message": error.message})
+    try:
+        current = _post_by_slug(posts, slug)
+        if current is None:
+            return _json(400, {"message": POST_MISSING})
+        current["hidden"] = "true" if hidden else "false"
+        _put_post(posts, current, stored_pictures(current))
+    except ClientError as error:
+        print(f"article hide failed code={_error_code(error)}")
+        return _json(500, {"message": POST_FAILED})
+    return _json(200, {"ok": True, "hidden": current["hidden"]})
 
 
 def _query_posts(posts):  # noqa: ANN001
@@ -403,8 +441,9 @@ def _post_by_slug(posts, slug: str) -> dict[str, str] | None:  # noqa: ANN001
     return item
 
 
-def _put_post(posts, record: dict, keys: list[str]) -> None:  # noqa: ANN001
+def _put_post(posts, record: dict, pictures: list[dict]) -> None:  # noqa: ANN001
     client = posts if posts is not None else _dynamodb_client()
+    icon = next((picture["key"] for picture in pictures if picture["icon"] and not picture["hidden"]), "")
     item = {
         "pk": {"S": PARTITION},
         "sk": {"S": record["sk"]},
@@ -412,46 +451,41 @@ def _put_post(posts, record: dict, keys: list[str]) -> None:  # noqa: ANN001
         "title": {"S": record["title"]},
         "body": {"S": record["body"]},
         "created_at": {"S": record["created_at"]},
-        "image": {"S": keys[0] if keys else ""},
-        "images": {"S": json.dumps(keys)},
+        "image": {"S": icon},
+        "images": {"S": encode_pictures(pictures)},
+        "hidden": {"S": "true" if str(record.get("hidden") or "").lower() == "true" else "false"},
     }
     client.put_item(TableName=os.environ["ARTICLE_TABLE"], Item=item)
 
 
-def _shown_post(record: dict, keys: list[str]) -> dict:
-    return {**record, "image": keys[0] if keys else "", "images": json.dumps(keys)}
+def _shown_post(record: dict, pictures: list[dict]) -> dict:
+    icon = next((picture["key"] for picture in pictures if picture["icon"] and not picture["hidden"]), "")
+    return {**record, "image": icon, "images": encode_pictures(pictures)}
 
 
-def _current_picture_keys(item: dict) -> list[str]:
-    keys = stored_picture_keys(item.get("images", ""))
-    if keys:
-        return keys
-    legacy = item.get("image", "")
-    if legacy and owns_picture(item.get("slug", ""), legacy):
-        return [legacy]
-    return []
-
-
-def _store_picture_set(images, slug: str, requested: list[str], current: list[str]) -> list[str]:  # noqa: ANN001
-    """Keep the requested order. The first key is the icon and the first image."""
+def _store_picture_set(images, slug: str, requested: list[dict], current: list[dict]) -> list[dict]:  # noqa: ANN001
+    """Keep every requested picture, including one marked hidden."""
     store = images if images is not None else _s3_images()
-    taken = {key for key in requested if key in current and owns_picture(slug, key)}
-    final: list[str] = []
-    for key in requested:
+    current_keys = [picture["key"] for picture in current]
+    taken = {picture["key"] for picture in requested if picture["key"] in current_keys and owns_picture(slug, picture["key"])}
+    final: list[dict] = []
+    for picture in requested:
+        key = picture["key"]
         if is_incoming_picture(key):
             claimed = _claimed_incoming(images, key)
             stored = fresh_picture_key(slug, claimed["extension"], taken)
             taken.add(stored)
             store.put(stored, claimed["data"], claimed["content_type"])
             store.delete(claimed["incoming_key"])
-            final.append(stored)
+            final.append({**picture, "key": stored})
             continue
-        if key in current and owns_picture(slug, key):
-            final.append(key)
+        if key in current_keys and owns_picture(slug, key):
+            final.append(picture)
             continue
         raise PostRejected("That picture could not be read.")
-    for old in current:
-        if old not in final:
+    kept = {picture["key"] for picture in final}
+    for old in current_keys:
+        if old not in kept:
             _delete_image(images, old)
     return final
 
@@ -480,6 +514,8 @@ def _projects(event, path: str, posts, images, now) -> dict[str, object]:  # noq
     method = _method(event)
     if path == "/api/projects" and method == "GET":
         return _list_projects(posts)
+    if path == "/api/admin/projects" and method == "GET":
+        return _list_projects_for_admin(event, posts)
     if path.startswith("/api/projects/") and method == "GET" and path.count("/") == 3:
         return _get_project(posts, path.rsplit("/", 1)[-1])
     if not _is_admin(event):
@@ -497,6 +533,8 @@ def _projects(event, path: str, posts, images, now) -> dict[str, object]:  # noq
         return _change_project(posts, images, payload)
     if path == "/api/projects/delete" and method == "POST":
         return _delete_project(posts, images, payload)
+    if path == "/api/projects/hide" and method == "POST":
+        return _hide_project(posts, payload)
     return _json(400, {"message": "That project could not be read."})
 
 
@@ -509,9 +547,27 @@ def _list_projects(posts) -> dict[str, object]:  # noqa: ANN001
     rows = []
     for raw in result.get("Items", []):
         item = _string_item(raw)
-        if item.get("slug") and item.get("title"):
+        if item.get("slug") and item.get("title") and not project_hidden(item):
             rows.append(project_summary(item))
     return _public_json(200, {"projects": rows})
+
+
+def _list_projects_for_admin(event, posts) -> dict[str, object]:  # noqa: ANN001
+    if not _is_admin(event):
+        return _json(401, {"message": PROJECT_UNAUTHORISED})
+    try:
+        result = _query_projects(posts)
+    except ClientError as error:
+        print(f"project list failed code={_error_code(error)}")
+        return _json(500, {"message": PROJECT_FAILED})
+    rows = []
+    for raw in result.get("Items", []):
+        item = _string_item(raw)
+        if item.get("slug") and item.get("title"):
+            rows.append(project_admin(item))
+    response = _json(200, {"projects": rows})
+    response["headers"]["cache-control"] = "private, no-store"
+    return response
 
 
 def _get_project(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
@@ -520,7 +576,7 @@ def _get_project(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
     except ClientError as error:
         print(f"project read failed code={_error_code(error)}")
         return _json(500, {"message": PROJECT_FAILED})
-    if item is None:
+    if item is None or project_hidden(item):
         return _public_json(200, {"project": None})
     return _public_json(200, {"project": project_view(item)})
 
@@ -528,7 +584,9 @@ def _get_project(posts, slug: str) -> dict[str, object]:  # noqa: ANN001
 def _create_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
     try:
         draft = accept_project(payload, "0000")
-        _attach_incoming_snaps(images, payload, draft)
+        selected = project_picture_selection(payload)
+        if selected is None:
+            _attach_incoming_snaps(images, payload, draft)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
@@ -537,8 +595,15 @@ def _create_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN00
         listed = _query_projects(posts)
         order = next_order([_string_item(raw) for raw in listed.get("Items", [])])
         draft["sk"] = f"{order}#{draft['slug']}"
-        keys = _store_snaps(images, draft["slug"], draft["images"])
+        draft["hidden"] = "false"
+        if selected is not None:
+            pictures = _store_project_pictures(images, draft["slug"], selected, [])
+            keys = encode_project_pictures(pictures)
+        else:
+            keys = _store_snaps(images, draft["slug"], draft["images"])
         _put_project(posts, draft, keys)
+    except PostRejected as error:
+        return _json(400, {"message": error.message})
     except ClientError as error:
         print(f"project save failed code={_error_code(error)}")
         return _json(500, {"message": PROJECT_FAILED})
@@ -548,22 +613,26 @@ def _create_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN00
 def _change_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN001
     try:
         change = accept_project_update(payload)
-        if "image_keys" in payload:
-            _attach_incoming_snaps(images, payload, change)
-            change["replace_images"] = True
+        selected = project_picture_selection(payload)
     except PostRejected as error:
         return _json(400, {"message": error.message})
     try:
         current = _project_by_slug(posts, change["slug"])
         if current is None:
             return _json(400, {"message": "That project was not found."})
-        keys = current.get("images", "")
-        if change["replace_images"]:
-            for key in stored_keys(keys):
+        if selected is not None:
+            pictures = _store_project_pictures(images, current["slug"], selected, stored_project_pictures(current))
+            keys = encode_project_pictures(pictures)
+        elif change["replace_images"]:
+            for key in stored_keys(current.get("images", "")):
                 _delete_image(images, key)
             keys = _store_snaps(images, current["slug"], change["images"])
+        else:
+            keys = current.get("images", "")
         saved = {**current, "title": change["title"], "body": change["body"]}
         _put_project(posts, saved, keys)
+    except PostRejected as error:
+        return _json(400, {"message": error.message})
     except ClientError as error:
         print(f"project update failed code={_error_code(error)}")
         return _json(500, {"message": PROJECT_FAILED})
@@ -590,6 +659,23 @@ def _delete_project(posts, images, payload) -> dict[str, object]:  # noqa: ANN00
         print(f"project delete failed code={_error_code(error)}")
         return _json(500, {"message": PROJECT_FAILED})
     return _json(200, {"ok": True})
+
+
+def _hide_project(posts, payload) -> dict[str, object]:  # noqa: ANN001
+    try:
+        slug, hidden = accept_project_visibility(payload)
+    except PostRejected as error:
+        return _json(400, {"message": error.message})
+    try:
+        current = _project_by_slug(posts, slug)
+        if current is None:
+            return _json(400, {"message": "That project was not found."})
+        current["hidden"] = "true" if hidden else "false"
+        _put_project(posts, current, current.get("images", ""))
+    except ClientError as error:
+        print(f"project hide failed code={_error_code(error)}")
+        return _json(500, {"message": PROJECT_FAILED})
+    return _json(200, {"ok": True, "hidden": current["hidden"]})
 
 
 def _query_projects(posts):  # noqa: ANN001
@@ -622,8 +708,36 @@ def _put_project(posts, record: dict, keys: str) -> None:  # noqa: ANN001
             "body": {"S": record["body"]},
             "created_at": {"S": record.get("created_at", "")},
             "images": {"S": keys},
+            "hidden": {"S": "true" if str(record.get("hidden") or "").lower() == "true" else "false"},
         },
     )
+
+
+def _store_project_pictures(images, slug: str, requested: list[dict], current: list[dict]) -> list[dict]:  # noqa: ANN001
+    """Keep every requested picture, including one marked hidden."""
+    store = images if images is not None else _s3_images()
+    current_keys = [picture["key"] for picture in current]
+    taken = {picture["key"] for picture in requested if picture["key"] in current_keys and owns_project_picture(slug, picture["key"])}
+    final: list[dict] = []
+    for picture in requested:
+        key = picture["key"]
+        if is_incoming_picture(key):
+            claimed = _claimed_incoming(images, key)
+            stored = fresh_project_key(slug, claimed["extension"], taken)
+            taken.add(stored)
+            store.put(stored, claimed["data"], claimed["content_type"])
+            store.delete(claimed["incoming_key"])
+            final.append({**picture, "key": stored})
+            continue
+        if key in current_keys and owns_project_picture(slug, key):
+            final.append(picture)
+            continue
+        raise PostRejected("That picture could not be read.")
+    kept = {picture["key"] for picture in final}
+    for old in current_keys:
+        if old not in kept:
+            _delete_image(images, old)
+    return final
 
 
 def _store_snaps(images, slug: str, snaps: list[dict]) -> str:  # noqa: ANN001
@@ -658,9 +772,10 @@ class _S3Images:
         signed = self.client.generate_presigned_post(
             Bucket=self.bucket,
             Key=key,
-            Fields={"Content-Type": content_type},
+            Fields={"Content-Type": content_type, "success_action_status": "201"},
             Conditions=[
                 {"Content-Type": content_type},
+                {"success_action_status": "201"},
                 ["content-length-range", 1, MAX_IMAGE_BYTES],
             ],
             ExpiresIn=60,
@@ -668,12 +783,25 @@ class _S3Images:
         return {"url": signed["url"], "fields": signed["fields"]}
 
 
+def _image_store_config():
+    """Sign picture uploads for the regional bucket address the page is allowed to contact."""
+    from botocore.config import Config
+
+    return Config(
+        signature_version="s3v4",
+        s3={"addressing_style": "virtual"},
+        request_checksum_calculation="when_required",
+        response_checksum_validation="when_required",
+    )
+
+
 def _s3_images() -> _S3Images:
     global _s3
     if _s3 is None:
         import boto3
 
-        _s3 = boto3.client("s3")
+        region = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+        _s3 = boto3.client("s3", region_name=region, config=_image_store_config())
     return _S3Images(_s3, os.environ["SITE_BUCKET"])
 
 

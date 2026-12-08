@@ -12,13 +12,14 @@
   <link rel="stylesheet" href="/css/styles.css">
   <link rel="stylesheet" href="/css/admin.css">
 </head>
-<body>
+<body data-admin="articles">
   <header class="mast">
     <div class="mast-inner">
       <a class="mark" href="/"><img src="/logo.png" alt="codified.com.au" width="390" height="68"></a>
       <nav class="admin-nav" aria-label="Admin">
-        <a href="/admin.html">Briefs</a>
+        <a href="/admin-briefs.html">Briefs</a>
         <a href="/admin-articles.html" aria-current="page">Articles</a>
+        <a href="/admin-projects.html">Projects</a>
       </nav>
     </div>
   </header>
@@ -47,11 +48,13 @@
           <label for="post-body">Text</label>
           <textarea id="post-body" name="body" maxlength="8000" required></textarea>
           <label for="post-images">Pictures</label>
-          <input id="post-images" name="images" type="file" accept="image/jpeg,image/png,image/webp" multiple>
-          <div id="post-pictures" class="picture-choices"></div>
+          <input id="post-images" name="images" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" multiple hidden>
+          <button id="post-add-pictures" class="btn quiet" type="button">Add pictures</button>
+          <div id="post-pictures" class="picture-rows"></div>
           <div class="admin-actions">
             <button id="post-submit" class="btn" type="submit">Publish</button>
-            <button id="post-remove" class="btn quiet" type="button" hidden>Remove</button>
+            <button id="post-cancel" class="btn quiet" type="button">Cancel</button>
+            <button id="post-hide" class="btn quiet" type="button" hidden>Hide</button>
           </div>
         </form>
         <p id="post-status" role="status"></p>

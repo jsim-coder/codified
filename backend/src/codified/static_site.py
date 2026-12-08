@@ -33,14 +33,18 @@ from codified.posts import (
     accept_new,
     accept_update as accept_post_update,
     accept_upload,
+    accept_visibility,
+    admin_view,
     article_view,
     claim_incoming,
+    encode_pictures,
     fresh_picture_key,
     image_key,
+    is_hidden,
     is_incoming_picture,
     owns_picture,
-    picture_request,
-    stored_picture_keys,
+    picture_selection,
+    stored_pictures,
     summary_view,
 )
 from codified.project_posts import (
@@ -48,10 +52,18 @@ from codified.project_posts import (
     accept_delete as accept_project_delete,
     accept_new as accept_project,
     accept_update as accept_project_update,
+    accept_visibility as accept_project_visibility,
+    admin_view as project_admin,
+    encode_pictures as encode_project_pictures,
+    fresh_picture_key as fresh_project_key,
     image_keys as project_image_keys,
+    is_hidden as project_hidden,
     next_order,
+    owns_picture as owns_project_picture,
+    picture_selection as project_picture_selection,
     project_view,
     stored_keys,
+    stored_pictures as stored_project_pictures,
     summary_view as project_summary,
 )
 from codified.projects import SNAP_SUFFIXES, load_project_sources
@@ -124,23 +136,31 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if path == "/api/enquiries":
             self._list_local_enquiries()
             return
-        if path in {"/api/posts", "/api/admin/posts"}:
-            self._json_response(200, {"articles": [summary_view(item) for item in _local_articles()]})
+        if path == "/api/admin/posts":
+            self._json_response(200, {"articles": [admin_view(item) for item in _local_articles()]})
+            return
+        if path == "/api/posts":
+            visible = [item for item in _local_articles() if not is_hidden(item)]
+            self._json_response(200, {"articles": [summary_view(item) for item in visible]})
             return
         if path.startswith("/api/posts/"):
             slug = path.rsplit("/", 1)[-1]
-            found = next((item for item in _local_articles() if item["slug"] == slug), None)
+            found = next((item for item in _local_articles() if item["slug"] == slug and not is_hidden(item)), None)
             self._json_response(200, {"article": article_view(found) if found else None})
             return
         if path.startswith("/media/posts/"):
             self._serve_media(path.removeprefix("/media/posts/"))
             return
+        if path == "/api/admin/projects":
+            self._json_response(200, {"projects": [project_admin(item) for item in _local_projects()]})
+            return
         if path == "/api/projects":
-            self._json_response(200, {"projects": [project_summary(item) for item in _local_projects()]})
+            visible = [item for item in _local_projects() if not project_hidden(item)]
+            self._json_response(200, {"projects": [project_summary(item) for item in visible]})
             return
         if path.startswith("/api/projects/"):
             slug = path.rsplit("/", 1)[-1]
-            found = next((item for item in _local_projects() if item["slug"] == slug), None)
+            found = next((item for item in _local_projects() if item["slug"] == slug and not project_hidden(item)), None)
             self._json_response(200, {"project": project_view(found) if found else None})
             return
         if path.startswith("/media/projects/"):
@@ -183,6 +203,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if path == "/api/posts/delete":
             self._delete_local_post()
             return
+        if path == "/api/posts/hide":
+            self._hide_local_post()
+            return
         if path == "/api/projects":
             self._create_local_project()
             return
@@ -191,6 +214,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         if path == "/api/projects/delete":
             self._delete_local_project()
+            return
+        if path == "/api/projects/hide":
+            self._hide_local_project()
             return
         if path == "/api/uploads":
             self._create_local_upload()
@@ -311,8 +337,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             record = accept_new(payload, datetime.now(timezone.utc))
-            requested = _local_picture_request(payload, record)
-            if requested is None:
+            selected = picture_selection(payload)
+            if selected is None:
                 _attach_local_image(payload, record)
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
@@ -323,13 +349,14 @@ class SiteHandler(SimpleHTTPRequestHandler):
         ):
             self._json_response(400, {"message": "An article already uses that title."})
             return
-        if requested is not None:
-            keys = _save_local_picture_set(record["slug"], requested, [])
+        if selected is not None:
+            pictures = _save_local_picture_set(record["slug"], selected, [])
         else:
             key = _save_local_image(record)
             _forget_incoming(record.get("incoming_key", ""))
-            keys = [key] if key else []
-        stored = _stored_post(record, keys)
+            pictures = [{"key": key, "icon": True, "heading": True, "hidden": False}] if key else []
+        record["hidden"] = "false"
+        stored = _stored_post(record, pictures)
         items.insert(0, stored)
         _write_local_articles(items)
         self._json_response(201, {"article": summary_view(stored)})
@@ -340,8 +367,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             change = accept_post_update(payload)
-            requested = _local_picture_request(payload, change)
-            if requested is None and "image_key" in payload:
+            selected = picture_selection(payload)
+            if selected is None and "image_key" in payload:
                 if "image" in payload:
                     raise PostRejected("Send the picture once.")
                 change["image"] = _local_claimed(payload.get("image_key"))
@@ -354,30 +381,26 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if current is None:
             self._json_response(400, {"message": "That article was not found."})
             return
-        keys = _local_picture_keys(current)
-        if requested is not None:
-            keys = _save_local_picture_set(current["slug"], requested, keys)
+        pictures = stored_pictures(current)
+        if selected is not None:
+            pictures = _save_local_picture_set(current["slug"], selected, pictures)
         elif change["replace_image"]:
-            for old in keys:
-                _remove_local_image(old)
+            for old in pictures:
+                _remove_local_image(old["key"])
             picture = change["image"]
             if picture is None:
-                keys = []
+                pictures = []
             else:
-                keys = [
-                    _save_local_image(
-                        {
-                            "slug": current["slug"],
-                            "image_bytes": picture["data"],
-                            "image_ext": picture["extension"],
-                        }
-                    )
-                ]
+                stored_key = _save_local_image(
+                    {
+                        "slug": current["slug"],
+                        "image_bytes": picture["data"],
+                        "image_ext": picture["extension"],
+                    }
+                )
                 _forget_incoming(picture.get("incoming_key", ""))
-        current["title"] = change["title"]
-        current["body"] = change["body"]
-        current["image"] = keys[0] if keys else ""
-        current["images"] = json.dumps(keys)
+                pictures = [{"key": stored_key, "icon": True, "heading": True, "hidden": False}] if stored_key else []
+        current.update(_stored_post({**current, "title": change["title"], "body": change["body"]}, pictures))
         _write_local_articles(items)
         self._json_response(200, {"article": summary_view(current)})
 
@@ -401,6 +424,25 @@ class SiteHandler(SimpleHTTPRequestHandler):
         _write_local_articles(kept)
         self._json_response(200, {"ok": True})
 
+    def _hide_local_post(self) -> None:
+        payload = self._post_payload()
+        if payload is None:
+            return
+        try:
+            slug, hidden = accept_visibility(payload)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_articles()
+        current = next((item for item in items if item["slug"] == slug), None)
+        if current is None:
+            self._json_response(400, {"message": "That article was not found."})
+            return
+        current["hidden"] = "true" if hidden else "false"
+        current.update(_stored_post(current, stored_pictures(current)))
+        _write_local_articles(items)
+        self._json_response(200, {"ok": True, "hidden": current["hidden"]})
+
     def _project_payload(self) -> dict | None:
         raw = self._read_body(MAX_PROJECT_BYTES)
         if raw is None:
@@ -422,7 +464,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             draft = accept_project(payload, "0000")
-            _attach_local_snaps(payload, draft)
+            selected = project_picture_selection(payload)
+            if selected is None:
+                _attach_local_snaps(payload, draft)
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
             return
@@ -433,9 +477,18 @@ class SiteHandler(SimpleHTTPRequestHandler):
             self._json_response(400, {"message": "A project or article already uses that title."})
             return
         draft["sk"] = f"{next_order(items)}#{draft['slug']}"
-        keys = _save_local_snaps(draft["slug"], draft["images"])
-        for snap in draft["images"]:
-            _forget_incoming(snap.get("incoming_key", ""))
+        draft["hidden"] = "false"
+        try:
+            if selected is not None:
+                pictures = _save_local_project_pictures(draft["slug"], selected, [])
+                keys = encode_project_pictures(pictures)
+            else:
+                keys = _save_local_snaps(draft["slug"], draft["images"])
+                for snap in draft["images"]:
+                    _forget_incoming(snap.get("incoming_key", ""))
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
         stored = _stored_project(draft, keys)
         items.append(stored)
         items.sort(key=lambda item: item["sk"])
@@ -448,9 +501,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
             return
         try:
             change = accept_project_update(payload)
-            if "image_keys" in payload:
-                _attach_local_snaps(payload, change)
-                change["replace_images"] = True
+            selected = project_picture_selection(payload)
         except PostRejected as error:
             self._json_response(400, {"message": error.message})
             return
@@ -459,12 +510,20 @@ class SiteHandler(SimpleHTTPRequestHandler):
         if current is None:
             self._json_response(400, {"message": "That project was not found."})
             return
-        keys = current.get("images", "")
-        if change["replace_images"]:
-            _remove_local_snaps(keys)
-            keys = _save_local_snaps(current["slug"], change["images"])
-            for snap in change["images"]:
-                _forget_incoming(snap.get("incoming_key", ""))
+        try:
+            if selected is not None:
+                pictures = _save_local_project_pictures(current["slug"], selected, stored_project_pictures(current))
+                keys = encode_project_pictures(pictures)
+            elif change["replace_images"]:
+                _remove_local_snaps(current.get("images", ""))
+                keys = _save_local_snaps(current["slug"], change["images"])
+                for snap in change["images"]:
+                    _forget_incoming(snap.get("incoming_key", ""))
+            else:
+                keys = current.get("images", "")
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
         current["title"] = change["title"]
         current["body"] = change["body"]
         current["images"] = keys
@@ -489,6 +548,24 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 kept.append(item)
         _write_local_projects(kept)
         self._json_response(200, {"ok": True})
+
+    def _hide_local_project(self) -> None:
+        payload = self._project_payload()
+        if payload is None:
+            return
+        try:
+            slug, hidden = accept_project_visibility(payload)
+        except PostRejected as error:
+            self._json_response(400, {"message": error.message})
+            return
+        items = _local_projects()
+        current = next((item for item in items if item["slug"] == slug), None)
+        if current is None:
+            self._json_response(400, {"message": "That project was not found."})
+            return
+        current["hidden"] = "true" if hidden else "false"
+        _write_local_projects(items)
+        self._json_response(200, {"ok": True, "hidden": current["hidden"]})
 
     def _list_local_enquiries(self) -> None:
         query = parse_qs(urlsplit(self.path).query)
@@ -693,40 +770,30 @@ def _write_local_articles(items: list[dict[str, str]]) -> None:
     path.write_text(json.dumps(items), encoding="utf-8")
 
 
-def _stored_post(record: dict, keys: list[str]) -> dict[str, str]:
+def _stored_post(record: dict, pictures: list[dict]) -> dict[str, str]:
+    icon = next((picture["key"] for picture in pictures if picture["icon"] and not picture["hidden"]), "")
     return {
         "slug": record["slug"],
         "title": record["title"],
         "body": record["body"],
         "created_at": record["created_at"],
         "sk": record["sk"],
-        "image": keys[0] if keys else "",
-        "images": json.dumps(keys),
+        "image": icon,
+        "images": encode_pictures(pictures),
+        "hidden": "true" if str(record.get("hidden") or "").lower() == "true" else "false",
     }
 
 
 def _local_picture_keys(item: dict) -> list[str]:
-    keys = stored_picture_keys(str(item.get("images") or ""))
-    if keys:
-        return keys
-    legacy = str(item.get("image") or "")
-    if legacy and owns_picture(str(item.get("slug") or ""), legacy):
-        return [legacy]
-    return []
+    return [picture["key"] for picture in stored_pictures(item)]
 
 
-def _local_picture_request(payload: dict, record: dict) -> list[str] | None:
-    if "image_keys" not in payload:
-        return None
-    if "image" in payload or "image_key" in payload or "image_bytes" in record:
-        raise PostRejected("Send the pictures once.")
-    return picture_request(payload) or []
-
-
-def _save_local_picture_set(slug: str, requested: list[str], current: list[str]) -> list[str]:
-    taken = {key for key in requested if key in current and owns_picture(slug, key)}
-    final: list[str] = []
-    for key in requested:
+def _save_local_picture_set(slug: str, requested: list[dict], current: list[dict]) -> list[dict]:
+    current_keys = [picture["key"] for picture in current]
+    taken = {picture["key"] for picture in requested if picture["key"] in current_keys and owns_picture(slug, picture["key"])}
+    final: list[dict] = []
+    for picture in requested:
+        key = picture["key"]
         if is_incoming_picture(key):
             claimed = _local_claimed(key)
             stored = fresh_picture_key(slug, claimed["extension"], taken)
@@ -735,14 +802,15 @@ def _save_local_picture_set(slug: str, requested: list[str], current: list[str])
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(claimed["data"])
             _forget_incoming(claimed["incoming_key"])
-            final.append(stored)
+            final.append({**picture, "key": stored})
             continue
-        if key in current and owns_picture(slug, key):
-            final.append(key)
+        if key in current_keys and owns_picture(slug, key):
+            final.append(picture)
             continue
         raise PostRejected("That picture could not be read.")
-    for old in current:
-        if old not in final:
+    kept = {picture["key"] for picture in final}
+    for old in current_keys:
+        if old not in kept:
             _remove_local_image(old)
     return final
 
@@ -877,6 +945,7 @@ def _stored_project(record: dict, keys: str) -> dict[str, str]:
         "created_at": record.get("created_at", ""),
         "sk": record["sk"],
         "images": keys,
+        "hidden": "true" if str(record.get("hidden") or "").lower() == "true" else "false",
     }
 
 
@@ -891,9 +960,42 @@ def _save_local_snaps(slug: str, snaps: list[dict]) -> str:
 
 def _remove_local_snaps(keys: str) -> None:
     for key in stored_keys(keys):
-        path = _repo() / ".local" / key
-        if path.is_file():
-            path.unlink()
+        _remove_local_project_image(key)
+
+
+def _remove_local_project_image(key: str) -> None:
+    if not key.startswith("media/projects/") or ".." in key or "\\" in key:
+        return
+    path = _repo() / ".local" / key
+    if path.is_file():
+        path.unlink()
+
+
+def _save_local_project_pictures(slug: str, requested: list[dict], current: list[dict]) -> list[dict]:
+    current_keys = [picture["key"] for picture in current]
+    taken = {picture["key"] for picture in requested if picture["key"] in current_keys and owns_project_picture(slug, picture["key"])}
+    final: list[dict] = []
+    for picture in requested:
+        key = picture["key"]
+        if is_incoming_picture(key):
+            claimed = _local_claimed(key)
+            stored = fresh_project_key(slug, claimed["extension"], taken)
+            taken.add(stored)
+            path = _repo() / ".local" / stored
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(claimed["data"])
+            _forget_incoming(claimed["incoming_key"])
+            final.append({**picture, "key": stored})
+            continue
+        if key in current_keys and owns_project_picture(slug, key):
+            final.append(picture)
+            continue
+        raise PostRejected("That picture could not be read.")
+    kept = {picture["key"] for picture in final}
+    for old in current_keys:
+        if old not in kept:
+            _remove_local_project_image(old)
+    return final
 
 
 def make_server(host: str, port: int) -> ThreadingHTTPServer:
